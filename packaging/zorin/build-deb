@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")/../.."
+source_dir=packaging/zorin
+binary=$1
+version=$2
+output=$3
+package=$(mktemp -d)
+trap 'rm -rf -- "$package"' EXIT
+
+mkdir -p "$package/DEBIAN" "$output"
+cat >"$package/DEBIAN/control" <<EOF
+Package: clashtui
+Version: $version
+Section: net
+Priority: optional
+Architecture: amd64
+Maintainer: lemonhub-io <305792375+lemonhub-io@users.noreply.github.com>
+Depends: libc6 (>= 2.35), libgcc-s1, systemd, curl, ca-certificates
+Recommends: x-terminal-emulator, fzf
+Homepage: https://github.com/lemonhub-io/clashtui
+Description: Manage Mihomo and sing-box from a terminal
+ ClashTUI with desktop integration and user services for Zorin OS 17.
+EOF
+
+install -Dm755 "$binary" "$package/usr/bin/clashtui"
+install -Dm755 "$source_dir/clashtui-setup" "$package/usr/bin/clashtui-setup"
+install -Dm755 "$source_dir/desktop" "$package/usr/lib/clashtui/desktop"
+install -Dm755 installs/install "$package/usr/share/clashtui/install"
+install -Dm644 "$source_dir/clashtui.desktop" "$package/usr/share/applications/clashtui.desktop"
+install -Dm644 LICENSE "$package/usr/share/doc/clashtui/copyright"
+install -Dm644 docs/zorin17.md "$package/usr/share/doc/clashtui/zorin17.md"
+for file in "$source_dir/"*.service; do
+  install -Dm644 "$file" "$package/usr/lib/systemd/user/$(basename "$file")"
+done
+install -Dm644 "$source_dir/mihomo.yaml" "$package/usr/share/clashtui/mihomo.yaml"
+install -Dm644 "$source_dir/sing-box.json" "$package/usr/share/clashtui/sing-box.json"
+
+desktop-file-validate "$package/usr/share/applications/clashtui.desktop"
+dpkg-deb --root-owner-group --build "$package" "$output/clashtui_${version}_amd64.deb"

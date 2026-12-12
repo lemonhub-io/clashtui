@@ -13,7 +13,7 @@ fn main() {
 
     if let Err(e) = config::init(cmd.config_dir.clone()) {
         eprintln!("Failed to load Config\n{e}");
-        return;
+        std::process::exit(1);
     }
 
     // Handle CLI subcommands (profile, service, mode, update)

@@ -249,12 +249,12 @@ pub fn init(base_path: Option<PathBuf>) -> Result<()> {
 
         let mihomo_override = path.join("mihomo").join(defs::CORE_OVERRIDE_FILE);
         if !mihomo_override.exists() {
-            fs::write(&mihomo_override, BasicInfo::DEFAULT)
+            fs::write(&mihomo_override, default_mihomo_override())
                 .with_context(|| format!("Failed to write {}", mihomo_override.display()))?;
         }
         let singbox_override = path.join("sing-box").join(defs::CORE_OVERRIDE_SINGBOX_FILE);
         if !singbox_override.exists() {
-            fs::write(&singbox_override, DEFAULT_SINGBOX_BASIC_CONFIG)
+            fs::write(&singbox_override, default_singbox_override())
                 .with_context(|| format!("Failed to write {}", singbox_override.display()))?;
         }
         let db = path.join(defs::DATA_FILE);
@@ -283,21 +283,40 @@ pub fn init_config() -> Result<()> {
     fs::create_dir_all(&mihomo)?;
     fs::create_dir_all(&singbox)?;
 
-    fs::write(mihomo.join(defs::CORE_OVERRIDE_FILE), BasicInfo::DEFAULT)?;
+    fs::write(
+        mihomo.join(defs::CORE_OVERRIDE_FILE),
+        default_mihomo_override(),
+    )?;
     fs::write(
         singbox.join(defs::CORE_OVERRIDE_SINGBOX_FILE),
-        DEFAULT_SINGBOX_BASIC_CONFIG,
+        default_singbox_override(),
     )?;
     ConfigFile::default().to_file()?;
     ProfileManager::default().to_file()?;
 
-    fs::create_dir(mihomo.join(defs::TEMPLATE_DIR))?;
-    fs::create_dir(mihomo.join(defs::PROFILE_YAMLS_DIR))?;
-    fs::create_dir(singbox.join(defs::TEMPLATE_DIR))?;
-    fs::create_dir(singbox.join(defs::PROFILE_JSONS_DIR))?;
-    fs::create_dir(singbox.join(defs::PROXY_PROVIDERS_DIR))?;
+    fs::create_dir_all(mihomo.join(defs::TEMPLATE_DIR))?;
+    fs::create_dir_all(mihomo.join(defs::PROFILE_YAMLS_DIR))?;
+    fs::create_dir_all(singbox.join(defs::TEMPLATE_DIR))?;
+    fs::create_dir_all(singbox.join(defs::PROFILE_JSONS_DIR))?;
+    fs::create_dir_all(singbox.join(defs::PROXY_PROVIDERS_DIR))?;
 
     Ok(())
+}
+
+fn default_mihomo_override() -> &'static str {
+    if cfg!(target_os = "linux") && option_env!("CLASHTUI_DEB").is_some() {
+        include_str!("../packaging/zorin/mihomo.yaml")
+    } else {
+        BasicInfo::DEFAULT
+    }
+}
+
+fn default_singbox_override() -> &'static str {
+    if cfg!(target_os = "linux") && option_env!("CLASHTUI_DEB").is_some() {
+        include_str!("../packaging/zorin/sing-box.json")
+    } else {
+        DEFAULT_SINGBOX_BASIC_CONFIG
+    }
 }
 
 #[cfg(feature = "customized-theme")]

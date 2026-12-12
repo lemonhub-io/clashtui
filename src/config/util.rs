@@ -21,13 +21,14 @@ pub(super) fn load_home_dir() -> Result<std::path::PathBuf> {
         .parent()
         .context("Err finding exe_dir")?
         .join("data");
-    if data_dir.exists() && data_dir.is_dir() {
+    if option_env!("CLASHTUI_DEB").is_none() && data_dir.is_dir() {
         // portable mode
         Ok(data_dir)
     } else {
         if cfg!(target_os = "linux") {
             env::var_os("XDG_CONFIG_HOME")
                 .map(path::PathBuf::from)
+                .filter(|path| path.is_absolute())
                 .or(env::var_os("HOME").map(|h| path::PathBuf::from(h).join(".config")))
         } else if cfg!(target_os = "windows") {
             env::var_os("APPDATA").map(path::PathBuf::from)

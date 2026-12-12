@@ -12,6 +12,8 @@ pub fn handle_cli(cmd: Cmds) -> Result<()> {
         ArgCommand::Profile { command } => handle_profile(command),
         #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
         ArgCommand::Service { command } => handle_service(command),
+        #[cfg(target_os = "linux")]
+        ArgCommand::Proxy { command } => proxy::run(command),
         ArgCommand::Mode { mode } => handle_mode(mode),
         ArgCommand::Update { ci, target } => handle_update(ci, target),
     }
@@ -199,6 +201,12 @@ fn handle_update(ci: bool, target: Target) -> Result<()> {
 }
 
 fn update_clashtui(ci: bool) -> Result<()> {
+    if cfg!(target_os = "linux") && option_env!("CLASHTUI_DEB").is_some() {
+        println!(
+            "Install the latest .deb from https://github.com/lemonhub-io/clashtui/releases/latest using apt."
+        );
+        return Ok(());
+    }
     let current = env!("CARGO_PKG_VERSION");
     let repo = "JohanChane/clashtui";
     let release = fetch_latest_release(repo, ci)?;

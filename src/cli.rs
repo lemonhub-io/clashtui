@@ -1,4 +1,6 @@
 mod handler;
+#[cfg(target_os = "linux")]
+pub(crate) mod proxy;
 mod utils;
 mod widgets;
 
@@ -41,9 +43,11 @@ pub fn from_env() -> Cmds {
     let instance = Cmds::parse();
 
     Cmds {
-        config_dir: instance
-            .config_dir
-            .or(std::env::var_os("CLASHTUI_CONFIG_DIR").map(std::path::PathBuf::from)),
+        config_dir: instance.config_dir.or_else(|| {
+            std::env::var_os("CLASHTUI_CONFIG_DIR")
+                .filter(|value| !value.is_empty())
+                .map(std::path::PathBuf::from)
+        }),
         ..instance
     }
 }
@@ -79,6 +83,12 @@ pub(crate) enum ArgCommand {
     Service {
         #[command(subcommand)]
         command: ServiceCommand,
+    },
+    #[cfg(target_os = "linux")]
+    /// run a program through the active core
+    Proxy {
+        #[command(subcommand)]
+        command: proxy::ProxyCommand,
     },
     /// set proxy mode,
     /// leave empty to get current mode

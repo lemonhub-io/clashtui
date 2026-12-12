@@ -1,0 +1,77 @@
+name: Zorin OS 17
+
+on:
+  pull_request:
+    paths: ['src/**', 'Cargo.*', 'build.rs', 'packaging/zorin/**', 'installs/install', 'docs/zorin17.md', '.github/workflows/zorin.yml']
+  push:
+    tags: ['zorin-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Jammy amd64 package
+    runs-on: ubuntu-24.04
+    container: ubuntu:22.04
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install build dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential ca-certificates curl desktop-file-utils git
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install stable Rust
+        run: |
+          curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs -o /tmp/rustup-init.sh
+          bash /tmp/rustup-init.sh -y --profile minimal --no-modify-path
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Compile and package
+        env:
+          CLASHTUI_DEB: '1'
+        run: |
+          cargo_version=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' Cargo.toml)
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            version=${GITHUB_REF_NAME#zorin-v}
+            revision=${version#"$cargo_version"-}
+            if [[ "$version" != "$cargo_version"-* || ! "$revision" =~ ^[1-9][0-9]*$ ]]; then
+              echo "Expected tag zorin-v${cargo_version}-<revision>" >&2
+              exit 1
+            fi
+          else
+            version="$cargo_version-0~git$GITHUB_RUN_NUMBER"
+          fi
+          CLASHTUI_VERSION="$version" cargo build --release --locked
+          bash packaging/zorin/build-deb target/release/clashtui "$version" dist
+          cd dist
+          sha256sum -- *.deb > SHA256SUMS
+      - uses: actions/upload-artifact@v6
+        with:
+          name: zorin17-amd64
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/zorin-v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: zorin17-amd64
+          path: dist
+      - name: Publish Zorin package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "ClashTUI for Zorin OS 17 ${GITHUB_REF_NAME#zorin-v}" \
+            --notes "Install the amd64 .deb with apt. See https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/zorin17.md for desktop and core setup." \
+            dist/*.deb dist/SHA256SUMS

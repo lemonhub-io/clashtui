@@ -1,0 +1,13 @@
+[Unit]
+Description=ClashTUI Mihomo core
+ConditionPathIsExecutable=%h/.local/clashtui/mihomo/mihomo
+
+[Service]
+ExecStart="%h/.local/clashtui/mihomo/mihomo" -d "%h/.local/clashtui/mihomo/config"
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target

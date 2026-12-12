@@ -1,0 +1,13 @@
+[Unit]
+Description=ClashTUI sing-box core
+ConditionPathIsExecutable=%h/.local/clashtui/sing-box/sing-box
+
+[Service]
+ExecStart="%h/.local/clashtui/sing-box/sing-box" run -D "%h/.local/clashtui/sing-box/config" -c "%h/.local/clashtui/sing-box/config/config.json"
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target

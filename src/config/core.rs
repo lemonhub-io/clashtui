@@ -107,33 +107,47 @@ impl Default for ConfigFile {
             }
         }
         #[cfg(not(windows))]
-        Self {
-            mihomo: MihomoSection {
-                core: CoreConfig {
-                    config_dir: "/opt/clashtui/mihomo/config".into(),
-                    bin_path: "/opt/clashtui/mihomo/mihomo".into(),
-                    config_path: "/opt/clashtui/mihomo/config/config.yaml".into(),
+        {
+            let user_home = if cfg!(target_os = "linux") && option_env!("CLASHTUI_DEB").is_some() {
+                std::env::var("HOME")
+                    .ok()
+                    .filter(|home| home.starts_with('/'))
+            } else {
+                None
+            };
+            let is_user = user_home.is_some();
+            let base = user_home.map_or_else(
+                || "/opt/clashtui".into(),
+                |home| format!("{home}/.local/clashtui"),
+            );
+            Self {
+                mihomo: MihomoSection {
+                    core: CoreConfig {
+                        config_dir: format!("{base}/mihomo/config"),
+                        bin_path: format!("{base}/mihomo/mihomo"),
+                        config_path: format!("{base}/mihomo/config/config.yaml"),
+                    },
+                    core_service: CoreServiceConfig {
+                        service_name: "clashtui_mihomo".into(),
+                        is_user,
+                        service_controller: None,
+                    },
                 },
-                core_service: CoreServiceConfig {
-                    service_name: "clashtui_mihomo".into(),
-                    is_user: false,
-                    service_controller: None,
+                singbox: SingboxSection {
+                    core: CoreConfig {
+                        config_dir: format!("{base}/sing-box/config"),
+                        bin_path: format!("{base}/sing-box/sing-box"),
+                        config_path: format!("{base}/sing-box/config/config.json"),
+                    },
+                    core_service: CoreServiceConfig {
+                        service_name: "clashtui_singbox".into(),
+                        is_user,
+                        service_controller: None,
+                    },
                 },
-            },
-            singbox: SingboxSection {
-                core: CoreConfig {
-                    config_dir: "/opt/clashtui/sing-box/config".into(),
-                    bin_path: "/opt/clashtui/sing-box/sing-box".into(),
-                    config_path: "/opt/clashtui/sing-box/config/config.json".into(),
-                },
-                core_service: CoreServiceConfig {
-                    service_name: "clashtui_singbox".into(),
-                    is_user: false,
-                    service_controller: None,
-                },
-            },
-            timeout: Default::default(),
-            extra: Default::default(),
+                timeout: Default::default(),
+                extra: Default::default(),
+            }
         }
     }
 }
