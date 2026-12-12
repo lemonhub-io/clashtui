@@ -7,11 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [Zorin 0.3.2-1] - 2026-12-12
+## [Zorin 0.3.2-2] - 2026-12-12
 
 ### Added
 - Zorin OS 17 amd64 package with a desktop launcher and user-level Mihomo and sing-box services.
 - Per-program HTTP proxy environment via `clashtui proxy run` on Linux.
+- Offline core import and bounded GitHub downloads.
 
 ## [0.3.2-alpha.2] - 2026-06-01
 
