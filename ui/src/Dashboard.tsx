@@ -23,6 +23,8 @@ function TrafficChart({ samples }: { samples: Sample[] }) {
     if (!element || !context) return
     const draw = () => {
       const { width, height } = element.getBoundingClientRect()
+      const palette = getComputedStyle(element)
+      const resolve = (name: string) => palette.getPropertyValue(name).trim()
       const pixelRatio = Math.min(devicePixelRatio, 2)
       element.width = Math.round(width * pixelRatio)
       element.height = Math.round(height * pixelRatio)
@@ -34,12 +36,12 @@ function TrafficChart({ samples }: { samples: Sample[] }) {
       context.textBaseline = 'middle'
       for (let i = 0; i <= 3; i++) {
         const y = 9 + (chartHeight - 9) * i / 3
-        context.strokeStyle = '#27332e'
+        context.strokeStyle = resolve('--chart-grid')
         context.beginPath()
         context.moveTo(0, y)
         context.lineTo(chartWidth, y)
         context.stroke()
-        context.fillStyle = '#8a9b92'
+        context.fillStyle = resolve('--chart-label')
         context.fillText(formatBytes(max * (3 - i) / 3) + '/s', chartWidth + 7, y)
       }
       if (!samples.length) return
@@ -59,15 +61,15 @@ function TrafficChart({ samples }: { samples: Sample[] }) {
         context.stroke()
         const gradient = context.createLinearGradient(0, 0, 0, chartHeight)
         gradient.addColorStop(0, fill)
-        gradient.addColorStop(1, '#10191500')
+        gradient.addColorStop(1, 'transparent')
         context.lineTo(chartWidth, chartHeight)
         context.lineTo(startX, chartHeight)
         context.closePath()
         context.fillStyle = gradient
         context.fill()
       }
-      drawSeries('down', '#c8fa75', '#c8fa7545')
-      drawSeries('up', '#79cebb', '#79cebb30')
+      drawSeries('down', resolve('--chart-down'), resolve('--chart-down-fill'))
+      drawSeries('up', resolve('--chart-up'), resolve('--chart-up-fill'))
     }
     const observer = new ResizeObserver(draw)
     observer.observe(element)

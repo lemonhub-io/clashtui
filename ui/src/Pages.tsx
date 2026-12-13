@@ -1,7 +1,8 @@
 import { useState } from 'react'
+import type { Theme } from '@tauri-apps/api/window'
 import {
   ArrowDownToLine, ArrowRight, ArrowUpRight, Cable, CircleCheck, FileCode2, FileDown,
-  FolderOpen, Layers3, Link2, ListFilter, Plus, Radio, RefreshCw, ScrollText, Search,
+  FolderOpen, Layers3, Link2, ListFilter, Moon, Plus, Radio, RefreshCw, ScrollText, Search, Sun,
   SlidersHorizontal, Terminal, Trash2, X,
 } from 'lucide-react'
 import { coreName, formatBytes, type Action, type Connections, type Group, type Library, type Overview, type Profile } from './api'
@@ -162,12 +163,26 @@ export function ActivityPage({ data, online, busy, disconnect, log, refreshLog }
   </>
 }
 
-export function Settings({ overview, busy, act, pickCore, confirmSwitch }: {
+export function Settings({ overview, busy, act, pickCore, confirmSwitch, theme, changeTheme }: {
   overview: Overview | null; busy: boolean; act: (action: Action, notice?: string) => void;
   pickCore: () => void; confirmSwitch: (core: 'mihomo' | 'singbox') => void;
+  theme: Theme; changeTheme: (theme: Theme) => void;
 }) {
   const online = overview?.state === 'active'
   return <div className="settings">
+    <section className="panel rows">
+      <div className="data-row">
+        <div className="row-title"><strong id="appearance-label">外观</strong></div>
+        <div className="segmented" role="group" aria-labelledby="appearance-label">
+          <button className={theme === 'light' ? 'selected' : ''} aria-pressed={theme === 'light'} onClick={() => changeTheme('light')}>
+            <Sun size={15} />浅色
+          </button>
+          <button className={theme === 'dark' ? 'selected' : ''} aria-pressed={theme === 'dark'} onClick={() => changeTheme('dark')}>
+            <Moon size={15} />深色
+          </button>
+        </div>
+      </div>
+    </section>
     <section className="panel rows"><div className="section-head"><h2>代理核心</h2></div>
       <div className="data-row"><div className="row-title"><strong>当前核心</strong><small>{overview?.version ?? stateLabel(overview?.state)}</small></div>
         <div className="segmented" aria-label="选择核心">

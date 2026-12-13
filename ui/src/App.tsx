@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
+import { isTauri } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
+import { getCurrentWindow, type Theme } from '@tauri-apps/api/window'
 import { open } from '@tauri-apps/plugin-dialog'
 import { Activity, CircleAlert, CircleCheck, Gauge, GitFork, Layers3, LoaderCircle, Settings2, X } from 'lucide-react'
 import { api, coreName, type Action, type Connections, type Core, type Group, type Library, type Overview, type Profile } from './api'
@@ -14,6 +16,16 @@ const nav = [
   { id: 'settings', label: '设置', title: '设置', icon: Settings2 },
 ] as const
 type Page = typeof nav[number]['id']
+const themeKey = 'lemonroute.theme'
+
+function savedTheme(): Theme {
+  try {
+    return localStorage.getItem(themeKey) === 'light' ? 'light' : 'dark'
+  } catch {
+    return 'dark'
+  }
+}
+
 type Modal =
   | { kind: 'subscription' }
   | { kind: 'apply'; name: string }
@@ -35,6 +47,7 @@ function errorText(error: unknown) {
 }
 
 export function App() {
+  const [theme, setTheme] = useState(savedTheme)
   const [page, setPage] = useState<Page>('dashboard')
   const [overview, setOverview] = useState<Overview | null>(null)
   const [library, setLibrary] = useState<Library | null>(null)
@@ -53,6 +66,26 @@ export function App() {
   const content = useRef<HTMLElement>(null)
   const dialog = useRef<HTMLDialogElement>(null)
   const online = overview?.state === 'active'
+
+  useLayoutEffect(() => {
+    document.documentElement.dataset.theme = theme
+  }, [theme])
+
+  useEffect(() => {
+    if (!isTauri()) return
+    void getCurrentWindow().setTheme(theme).catch(() => {
+      // The webview palette is already applied if GTK cannot set a native theme.
+    })
+  }, [theme])
+
+  function changeTheme(next: Theme) {
+    setTheme(next)
+    try {
+      localStorage.setItem(themeKey, next)
+    } catch {
+      // The user can still change the theme for this session.
+    }
+  }
 
   useEffect(() => {
     content.current?.scrollTo(0, 0)
@@ -267,7 +300,7 @@ export function App() {
         {page === 'activity' && <ActivityPage data={connections} online={online} busy={busy} log={logs} refreshLog={refreshLog}
           disconnect={id => id ? void act({ type: 'disconnect', id }, '连接已断开')
             : setModal({ kind: 'confirm', title: '断开全部连接', description: '通过代理的活动连接将关闭', action: { type: 'disconnect' }, notice: '连接已断开', danger: true })} />}
-        {page === 'settings' && <Settings overview={overview} busy={busy} act={act} pickCore={() => pick('installCore')} confirmSwitch={confirmSwitch} />}
+        {page === 'settings' && <Settings overview={overview} busy={busy} act={act} pickCore={() => pick('installCore')} confirmSwitch={confirmSwitch} theme={theme} changeTheme={changeTheme} />}
       </div>
     </main>
     <dialog ref={dialog} aria-labelledby="dialog-title" onCancel={event => { event.preventDefault(); if (!busy) setModal(null) }}>

@@ -1,6 +1,11 @@
 {
   "identifier": "main",
-  "description": "Local desktop window and native file picker",
+  "description": "Local window appearance, events and native file picker",
   "windows": ["main"],
-  "permissions": ["dialog:allow-open", "core:event:allow-listen", "core:event:allow-unlisten"]
+  "permissions": [
+    "dialog:allow-open",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-set-theme"
+  ]
 }
