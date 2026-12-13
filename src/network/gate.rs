@@ -14,8 +14,9 @@ use std::{
 // AnyTLS keeps one TLS session per in-flight stream, and Mihomo cancels that
 // dial after five seconds. A browser opens dozens of streams at once, so some
 // sessions never finish and Chromium reports a reset handshake. This gate holds
-// the extra connections locally and lets only a few reach the core together.
-const SLOTS: usize = 4;
+// the extra handshakes locally and lets the core start one dial at a time. The
+// slot ends when the core answers, so an open tunnel does not block the next site.
+const SLOTS: usize = 1;
 const LISTEN_PORT: u16 = 7892;
 
 pub(crate) fn ensure(upstream: SocketAddr) -> Result<SocketAddr> {
@@ -87,8 +88,7 @@ pub(crate) fn serve(listen: SocketAddr, upstream: SocketAddr) -> Result<()> {
         }
         let slots = Arc::clone(&slots);
         thread::spawn(move || {
-            let _permit = slots.acquire();
-            let _ = forward(stream, upstream);
+            let _ = forward(stream, upstream, slots);
         });
     }
     Ok(())
@@ -98,17 +98,25 @@ fn probe(address: SocketAddr) -> bool {
     TcpStream::connect_timeout(&address, Duration::from_millis(200)).is_ok()
 }
 
-fn forward(mut client: TcpStream, upstream: SocketAddr) -> io::Result<()> {
+fn forward(mut client: TcpStream, upstream: SocketAddr, slots: Arc<Slots>) -> io::Result<()> {
     let header = read_header(&mut client)?;
+    let permit = slots.acquire();
     let mut remote = TcpStream::connect_timeout(&upstream, Duration::from_secs(5))?;
     client.set_nodelay(true).ok();
     remote.set_nodelay(true).ok();
     remote.write_all(&header)?;
-    let mut outbound = client.try_clone()?;
-    let mut inbound = remote.try_clone()?;
+    let response = read_header(&mut remote)?;
+    client.write_all(&response)?;
+    drop(permit);
+    splice(client, remote)
+}
+
+fn splice(mut client: TcpStream, mut remote: TcpStream) -> io::Result<()> {
+    let mut from_client = client.try_clone()?;
+    let mut to_remote = remote.try_clone()?;
     let copied = thread::spawn(move || {
-        io::copy(&mut inbound, &mut outbound).ok();
-        outbound.shutdown(std::net::Shutdown::Write).ok();
+        io::copy(&mut from_client, &mut to_remote).ok();
+        to_remote.shutdown(std::net::Shutdown::Write).ok();
     });
     io::copy(&mut remote, &mut client).ok();
     client.shutdown(std::net::Shutdown::Write).ok();
