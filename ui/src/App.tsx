@@ -5,7 +5,7 @@ import { getCurrentWindow, type Theme } from '@tauri-apps/api/window'
 import { open } from '@tauri-apps/plugin-dialog'
 import { Activity, CircleAlert, CircleCheck, Gauge, GitFork, Layers3, LoaderCircle, Settings2, X } from 'lucide-react'
 import { api, coreName, type Action, type Connections, type Core, type Group, type Library, type Overview, type Profile } from './api'
-import { Dashboard, stateLabel, type Sample } from './Dashboard'
+import { Dashboard, stateLabel } from './Dashboard'
 import { ActivityPage, Nodes, Profiles, Settings } from './Pages'
 
 const nav = [
@@ -54,7 +54,6 @@ export function App() {
   const [groups, setGroups] = useState<Group[] | null>(null)
   const [connections, setConnections] = useState<Connections | null>(null)
   const [logs, setLogs] = useState<string | null>(null)
-  const [samples, setSamples] = useState<Sample[]>([])
   const [busy, setBusy] = useState(false)
   const [modal, setModal] = useState<Modal | null>(null)
   const [toast, setToast] = useState<{ text: string; error: boolean } | null>(null)
@@ -62,7 +61,6 @@ export function App() {
   const [detailError, setDetailError] = useState('')
   const requestVersion = useRef(0)
   const running = useRef(false)
-  const previous = useRef<{ down: number; up: number; now: number } | null>(null)
   const content = useRef<HTMLElement>(null)
   const dialog = useRef<HTMLDialogElement>(null)
   const online = overview?.state === 'active'
@@ -157,15 +155,13 @@ export function App() {
   }, [page, online, busy, overview?.core])
 
   useEffect(() => {
-    previous.current = null
-    setSamples([])
     setConnections(null)
     setGroups(null)
     setLogs(null)
   }, [online, overview?.core])
 
   useEffect(() => {
-    if (!online || (page !== 'dashboard' && page !== 'activity')) return
+    if (!online || page !== 'activity') return
     let alive = true
     let timer: number
     const sample = async () => {
@@ -175,15 +171,6 @@ export function App() {
           if (!alive) return
           setConnections(next)
           setDetailError('')
-          const value = { down: next.downloadTotal ?? 0, up: next.uploadTotal ?? 0, now: performance.now() }
-          const last = previous.current
-          previous.current = value
-          if (last) {
-            const seconds = (value.now - last.now) / 1000
-            if (seconds > 0 && seconds < 12 && value.down >= last.down && value.up >= last.up) {
-              setSamples(history => [...history.slice(-39), { down: (value.down - last.down) / seconds, up: (value.up - last.up) / seconds }])
-            }
-          }
         } catch (error) {
           if (alive) setDetailError(errorText(error))
         }
@@ -290,7 +277,7 @@ export function App() {
           {!busy && overview?.tun && <span className="tag">TUN 已启用</span>}
         </header>
         {error && <div className="notice error" role="alert"><CircleAlert size={17} />{error}</div>}
-        {page === 'dashboard' && <Dashboard overview={overview} links={connections} samples={samples} busy={busy}
+        {page === 'dashboard' && <Dashboard key={overview?.core} overview={overview} busy={busy}
           power={power} setMode={mode => act({ type: 'setMode', mode }, '代理模式已切换')}
           openTerminal={() => act({ type: 'proxyTerminal' })} openSettings={() => setPage('settings')} openProfiles={() => setPage('profiles')} />}
         {page === 'nodes' && <Nodes key={overview?.core} groups={groups} online={online} busy={busy} act={act} />}

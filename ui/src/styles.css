@@ -222,7 +222,11 @@ img, svg { display: block; flex: none; }
 .mode small { font-size: .72rem; }
 .mode i { width: 7px; height: 7px; border-radius: 50%; background: var(--line); }
 .mode.selected i { background: var(--accent); }
-.btn.terminal-action { width: 100%; }
+.proxy-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.proxy-actions .btn { flex: 1; }
+.traffic-status, .probe-result { font-size: .79rem; }
+.probe-result { margin-top: 7px; color: var(--accent); overflow-wrap: anywhere; }
+.probe-result.failed { color: var(--danger); }
 
 .btn, .icon-button { display: inline-flex; align-items: center; justify-content: center; min-height: 34px; border-radius: 7px; color: var(--text); transition: background .13s; }
 .btn { padding: 6px 10px; gap: 7px; background: var(--surface); white-space: nowrap; font-weight: 580; font-size: .84rem; }

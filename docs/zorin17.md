@@ -19,7 +19,7 @@ lemonroute-setup sing-box --from ./sing-box
 
 从 ClashTUI 的 Zorin 安装包升级时，apt 会用 LemonRoute 替换旧包，已有订阅、模板、二进制和覆盖配置继续从原目录读取。全新安装使用 `${XDG_CONFIG_HOME:-$HOME/.config}/lemonroute` 和 `~/.local/lemonroute`。Mihomo 默认代理端口为 7890，sing-box 为 2080。核心控制接口默认分别监听 9090 和 9091，地址均为本机环回地址。
 
-Zorin Lite 的 XFCE 代理终端使用独立终端进程，代理环境随其子进程传递。桌面客户端默认按应用使用代理，TUN 默认关闭。
+Zorin Lite 的 XFCE 代理终端使用独立终端进程，代理环境随其子进程传递。桌面客户端默认按应用使用代理，TUN 默认关闭。总览只统计经过核心的流量。使用「测试代理」通过本地代理访问测试地址，或打开「代理终端」让新程序使用代理。
 
 ```sh
 lemonroute proxy run -- curl https://example.com

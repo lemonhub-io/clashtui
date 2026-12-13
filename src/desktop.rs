@@ -17,6 +17,7 @@ use std::{
     io::Write,
     path::{Component, Path, PathBuf},
     process::{Command, Stdio},
+    time::Instant,
 };
 use tauri::{
     Emitter, Manager,
@@ -36,6 +37,13 @@ struct Overview {
     profile: Option<String>,
     auto_start: bool,
     tun: bool,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TrafficTotals {
+    download_total: u64,
+    upload_total: u64,
 }
 
 #[derive(Serialize)]
@@ -313,6 +321,52 @@ async fn groups() -> CommandResult<Vec<Group>> {
 #[tauri::command]
 async fn connections() -> CommandResult<serde_json::Value> {
     worker(|| Ok(restful::get_json("/connections")?)).await
+}
+
+#[tauri::command]
+async fn traffic_totals() -> CommandResult<TrafficTotals> {
+    worker(|| Ok(restful::request(minreq::Method::Get, "/connections", None)?.json()?)).await
+}
+
+#[tauri::command]
+async fn test_connection() -> CommandResult<u64> {
+    worker(|| {
+        let endpoint = proxy::proxy_endpoint().context("本地代理端口不可用")?;
+        let start = Instant::now();
+        let result = Command::new("curl")
+            .args([
+                "--disable",
+                "--silent",
+                "--output",
+                "/dev/null",
+                "--write-out",
+                "%{http_connect} %{http_code}",
+                "--connect-timeout",
+                "5",
+                "--max-time",
+                "12",
+                "--noproxy",
+                "",
+                "--proxy",
+                &format!("http://{endpoint}"),
+                "https://www.gstatic.com/generate_204",
+            ])
+            .output()
+            .context("无法启动代理测试")?;
+        match result.status.code() {
+            Some(0) => {}
+            Some(28) => bail!("代理请求超时"),
+            Some(7) => bail!("无法连接本地代理"),
+            Some(35 | 60) => bail!("测试地址的 TLS 连接失败"),
+            _ => bail!("测试地址请求失败"),
+        }
+        let mut codes = std::str::from_utf8(&result.stdout)?.split_ascii_whitespace();
+        ensure!(codes.next() == Some("200"), "本地代理未能建立隧道");
+        let status = codes.next().unwrap_or("000");
+        ensure!(status == "204", "测试地址返回 HTTP {status}");
+        Ok(start.elapsed().as_millis() as u64)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -705,6 +759,8 @@ pub(crate) fn run(path: Option<PathBuf>) -> Result<()> {
             library,
             groups,
             connections,
+            traffic_totals,
+            test_connection,
             logs,
             perform
         ])

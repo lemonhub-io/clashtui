@@ -31,7 +31,8 @@ export type Link = {
   download: number
   chains: string[]
 }
-export type Connections = { downloadTotal: number; uploadTotal: number; connections: Link[] | null }
+export type TrafficTotals = { downloadTotal: number; uploadTotal: number }
+export type Connections = TrafficTotals & { connections: Link[] | null }
 
 export type Action =
   | { type: 'power' | 'autoStart'; enable: boolean }
@@ -53,6 +54,8 @@ export const api = {
   library: () => invoke<Library>('library'),
   groups: () => invoke<Group[]>('groups'),
   connections: () => invoke<Connections>('connections'),
+  trafficTotals: () => invoke<TrafficTotals>('traffic_totals'),
+  testConnection: () => invoke<number>('test_connection'),
   logs: () => invoke<string>('logs'),
   perform: <T = void>(action: Action) => invoke<T>('perform', { action }),
 }
