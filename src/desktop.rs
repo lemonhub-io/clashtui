@@ -8,7 +8,7 @@ use crate::{
         file::{profile, template, template_dir},
         restful,
     },
-    network::{system_proxy, tun},
+    network::{brave, system_proxy, tun},
     service::{self, Mode},
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -438,6 +438,9 @@ async fn perform(action: Action) -> CommandResult<serde_json::Value> {
             Action::SystemProxy { enable } => {
                 let previous = system_proxy::enabled();
                 system_proxy::set_enabled(enable)?;
+                if enable {
+                    log_brave_launcher_error();
+                }
                 if enable && service::state(core, "is-active")? == "active" {
                     let apply = || {
                         let endpoint = proxy::proxy_endpoint()?;
@@ -741,6 +744,12 @@ fn spawn_detached(mut cmd: Command) -> Result<()> {
     Ok(())
 }
 
+fn log_brave_launcher_error() {
+    if let Err(error) = brave::install_launcher() {
+        log::warn!("Failed to integrate the Brave desktop launcher: {error:#}");
+    }
+}
+
 pub(crate) fn run(path: Option<PathBuf>) -> Result<()> {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
@@ -752,6 +761,9 @@ pub(crate) fn run(path: Option<PathBuf>) -> Result<()> {
         .plugin(tauri_plugin_dialog::init())
         .setup(move |app| {
             config::init(path)?;
+            if system_proxy::enabled() {
+                log_brave_launcher_error();
+            }
             let _ = Command::new("systemctl")
                 .args(["--user", "daemon-reload"])
                 .output();

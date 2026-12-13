@@ -16,9 +16,14 @@ pub(crate) enum ProxyCommand {
         #[arg(last = true, required = true, value_name = "COMMAND")]
         command: Vec<OsString>,
     },
+    #[command(hide = true)]
+    Brave {
+        #[arg(last = true, required = true, value_name = "COMMAND")]
+        command: Vec<OsString>,
+    },
 }
 
-pub(crate) fn run(ProxyCommand::Run { command }: ProxyCommand) -> anyhow::Result<()> {
+pub(crate) fn run(command: Vec<OsString>) -> anyhow::Result<()> {
     let endpoint = proxy_endpoint()?;
     let mut child = Command::new(&command[0]);
     child.args(&command[1..]);

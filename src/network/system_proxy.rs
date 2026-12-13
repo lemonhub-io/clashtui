@@ -192,6 +192,26 @@ pub(crate) fn activate(owner: &str, endpoint: SocketAddr) -> Result<bool> {
     Ok(true)
 }
 
+pub(crate) fn active_endpoint() -> Result<Option<(SocketAddr, Vec<String>)>> {
+    let (dir, _lock) = lock()?;
+    if !enabled() {
+        return Ok(None);
+    }
+    let Some(lease) = read_state::<Lease>(&dir.join("system-proxy-lease.json"))? else {
+        return Ok(None);
+    };
+    let settings = settings()?;
+    if !lease.endpoint.ip().is_loopback() || snapshot(&settings) != lease.applied {
+        return Ok(None);
+    }
+    let bypass = settings[7]
+        .strv("ignore-hosts")
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    Ok(Some((lease.endpoint, bypass)))
+}
+
 pub(crate) fn on_start(
     owner: &str,
     core: crate::config::CoreType,

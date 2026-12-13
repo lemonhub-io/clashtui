@@ -3,7 +3,7 @@ pub(crate) mod proxy;
 use crate::{
     config::{self, CONFIG},
     functions::file::profile,
-    network::{system_proxy, tun},
+    network::{brave, system_proxy, tun},
     service,
 };
 use anyhow::{Context, Result};
@@ -78,6 +78,9 @@ pub(crate) enum ServiceAction {
 
 pub(crate) fn run(action: Action, config_dir: Option<std::path::PathBuf>) -> Result<()> {
     let action = match action {
+        Action::Proxy {
+            command: proxy::ProxyCommand::Brave { command },
+        } => return brave::launch(command),
         Action::NetworkSync { owner, core, path } => {
             let (core, path) = match (core, path) {
                 (Some(core), Some(path)) => (core, path),
@@ -91,7 +94,9 @@ pub(crate) fn run(action: Action, config_dir: Option<std::path::PathBuf>) -> Res
     };
     config::init(config_dir)?;
     match action {
-        Action::Proxy { command } => proxy::run(command),
+        Action::Proxy {
+            command: proxy::ProxyCommand::Run { command },
+        } => proxy::run(command),
         Action::Profile { command } => {
             let _lock = config::operation_lock()?;
             match command {
@@ -156,6 +161,10 @@ pub(crate) fn run(action: Action, config_dir: Option<std::path::PathBuf>) -> Res
             }
             Ok(())
         }
-        Action::NetworkSync { .. } | Action::NetworkRelease { .. } => unreachable!(),
+        Action::NetworkSync { .. }
+        | Action::NetworkRelease { .. }
+        | Action::Proxy {
+            command: proxy::ProxyCommand::Brave { .. },
+        } => unreachable!(),
     }
 }
