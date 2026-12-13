@@ -4,6 +4,9 @@ ConditionPathIsExecutable=%h/.local/clashtui/sing-box/sing-box
 
 [Service]
 ExecStart="%h/.local/clashtui/sing-box/sing-box" run -D "%h/.local/clashtui/sing-box/config" -c "%h/.local/clashtui/sing-box/config/config.json"
+ExecStartPost=-/usr/bin/lemonroute network-sync %n sing-box "%h/.local/clashtui/sing-box/config/config.json"
+ExecStopPost=-/usr/bin/lemonroute network-release %n
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=%t/bus
 Restart=on-failure
 RestartSec=3
 NoNewPrivileges=yes

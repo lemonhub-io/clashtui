@@ -3,6 +3,7 @@ mod config;
 #[cfg(feature = "desktop")]
 mod desktop;
 mod functions;
+mod network;
 mod service;
 
 fn main() -> anyhow::Result<()> {
@@ -11,8 +12,7 @@ fn main() -> anyhow::Result<()> {
     unsafe { libc::umask(0o077) };
     let args = cli::Args::parse();
     if let Some(command) = args.command {
-        crate::config::init(args.config_dir)?;
-        return cli::run(command);
+        return cli::run(command, args.config_dir);
     }
 
     #[cfg(feature = "desktop")]

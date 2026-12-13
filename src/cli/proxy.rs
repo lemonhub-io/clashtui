@@ -54,9 +54,21 @@ pub(crate) fn proxy_endpoint() -> anyhow::Result<SocketAddr> {
         CoreType::Mihomo => &CONFIG.cfg_file.mihomo.core.config_path,
         CoreType::Singbox => &CONFIG.cfg_file.singbox.core.config_path,
     };
-    let config = std::fs::read_to_string(config_path)
-        .with_context(|| format!("Could not read {core} configuration at {config_path}"))?;
-    let endpoint = match core {
+    let endpoint = endpoint_for_config(core, std::path::Path::new(config_path))?;
+    ensure!(
+        TcpStream::connect_timeout(&endpoint, Duration::from_secs(1)).is_ok(),
+        "{core} is not listening on {endpoint}. Start the core in LemonRoute."
+    );
+    Ok(endpoint)
+}
+
+pub(crate) fn endpoint_for_config(
+    core: CoreType,
+    path: &std::path::Path,
+) -> anyhow::Result<SocketAddr> {
+    let config = std::fs::read_to_string(path)
+        .with_context(|| format!("Could not read {core} configuration at {}", path.display()))?;
+    match core {
         CoreType::Mihomo => {
             #[derive(serde::Deserialize)]
             #[serde(rename_all = "kebab-case")]
@@ -92,10 +104,5 @@ pub(crate) fn proxy_endpoint() -> anyhow::Result<SocketAddr> {
             })
         }
     }
-    .with_context(|| format!("{core} needs a local HTTP or mixed inbound"))?;
-    ensure!(
-        TcpStream::connect_timeout(&endpoint, Duration::from_secs(1)).is_ok(),
-        "{core} is not listening on {endpoint}. Start the core in LemonRoute."
-    );
-    Ok(endpoint)
+    .with_context(|| format!("{core} needs a local HTTP or mixed inbound"))
 }

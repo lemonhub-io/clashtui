@@ -183,6 +183,21 @@ export function Settings({ overview, busy, act, pickCore, confirmSwitch, theme, 
         </div>
       </div>
     </section>
+    <section className="panel rows">
+      <div className="section-head"><h2>网络接管</h2></div>
+      <div className="data-row">
+        <div className="row-title"><strong>系统代理</strong>
+          <small>{overview?.systemProxyActive ? '已应用到桌面代理设置' : overview?.systemProxy && !online ? '核心启动后自动应用' : '适用于遵循桌面代理设置的应用'}</small>
+        </div>
+        <button className="switch" role="switch" aria-label="系统代理" aria-checked={overview?.systemProxy ?? true}
+          disabled={!overview || busy} onClick={() => act({ type: 'systemProxy', enable: !overview?.systemProxy })} />
+      </div>
+      <div className="data-row">
+        <div className="row-title"><strong>TUN 模式</strong><small>{overview?.tun ? '已接管系统路由' : '接管系统路由并需要管理员认证'}</small></div>
+        <button className="switch" role="switch" aria-label="TUN 模式" aria-checked={Boolean(overview?.tun)}
+          disabled={!overview?.installed || busy} onClick={() => act({ type: 'tun', enable: !overview?.tun })} />
+      </div>
+    </section>
     <section className="panel rows"><div className="section-head"><h2>代理核心</h2></div>
       <div className="data-row"><div className="row-title"><strong>当前核心</strong><small>{overview?.version ?? stateLabel(overview?.state)}</small></div>
         <div className="segmented" aria-label="选择核心">

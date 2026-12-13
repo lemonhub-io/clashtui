@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, clap::ValueEnum)]
 #[serde(rename_all = "kebab-case")]
 #[derive(Default)]
 pub enum CoreType {
@@ -8,6 +8,7 @@ pub enum CoreType {
     #[default]
     Mihomo,
     #[serde(rename = "singbox")]
+    #[value(name = "sing-box")]
     Singbox,
 }
 impl std::fmt::Display for CoreType {

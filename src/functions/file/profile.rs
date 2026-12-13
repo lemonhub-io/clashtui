@@ -526,7 +526,6 @@ pub fn select_base() -> anyhow::Result<()> {
 fn install_runtime_config(path: &std::path::Path, content: &[u8]) -> anyhow::Result<()> {
     use crate::{
         config::{CONFIG, CoreType, write_atomic},
-        functions::restful,
         service,
     };
     use std::io::Write;
@@ -558,16 +557,7 @@ fn install_runtime_config(path: &std::path::Path, content: &[u8]) -> anyhow::Res
     if !running {
         return Ok(());
     }
-    let reload = || -> anyhow::Result<()> {
-        match core {
-            CoreType::Mihomo => {
-                service::version(core)?;
-                restful::config::reload(path.to_string_lossy())?;
-                Ok(())
-            }
-            CoreType::Singbox => service::restart(core),
-        }
-    };
+    let reload = || service::reload_configuration(core, path);
     if let Err(error) = reload() {
         if let Some(previous) = previous {
             write_atomic(path, |mut file| Ok(file.write_all(&previous)?))?;

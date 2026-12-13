@@ -1,6 +1,7 @@
 use crate::{
     config::{CONFIG, CoreType},
     functions::restful,
+    network::{system_proxy, tun},
 };
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::Value;
@@ -53,7 +54,7 @@ pub(crate) fn output(command: &mut Command) -> Result<Output> {
     Ok(result)
 }
 
-fn unit(core: CoreType) -> Result<String> {
+pub(crate) fn unit(core: CoreType) -> Result<String> {
     let service = match core {
         CoreType::Mihomo => &CONFIG.cfg_file.mihomo.core_service,
         CoreType::Singbox => &CONFIG.cfg_file.singbox.core_service,
@@ -104,12 +105,28 @@ pub(crate) fn check_configuration(core: CoreType, path: &Path) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn proxy_owner(core: CoreType) -> Result<String> {
+    if tun::state(core).is_some() {
+        Ok(tun::unit())
+    } else {
+        unit(core)
+    }
+}
+
 pub(crate) fn control(core: CoreType, action: &str) -> Result<()> {
+    if matches!(action, "stop" | "restart") && tun::state(core).is_some() {
+        return tun::admin(action);
+    }
     output(Command::new("systemctl").args(["--user", action, "--", &unit(core)?]))?;
     Ok(())
 }
 
 pub(crate) fn state(core: CoreType, query: &str) -> Result<String> {
+    if query == "is-active"
+        && let Some(state) = tun::state(core)
+    {
+        return Ok(state);
+    }
     let result = Command::new("systemctl")
         .args(["--user", query, "--", &unit(core)?])
         .output()?;
@@ -144,6 +161,9 @@ fn wait_until_ready(core: CoreType) -> Result<()> {
 
 pub(crate) fn start(core: CoreType) -> Result<()> {
     ensure!(installed(core), "Install the core in Settings first");
+    if tun::state(core).is_some() {
+        return tun::ready(core);
+    }
     output(Command::new("systemctl").args(["--user", "daemon-reload"]))?;
     control(core, "start")?;
     wait_until_ready(core)
@@ -151,18 +171,45 @@ pub(crate) fn start(core: CoreType) -> Result<()> {
 
 pub(crate) fn restart(core: CoreType) -> Result<()> {
     ensure!(installed(core), "Install the core in Settings first");
+    let elevated = tun::state(core).is_some();
     control(core, "restart")?;
-    wait_until_ready(core)
+    if elevated {
+        tun::ready(core)
+    } else {
+        wait_until_ready(core)
+    }
+}
+
+pub(crate) fn reload_configuration(core: CoreType, path: &Path) -> Result<()> {
+    let elevated = tun::state(core).is_some();
+    let source = if elevated {
+        tun::prepare(core, path)?
+    } else {
+        path.to_path_buf()
+    };
+    match core {
+        CoreType::Mihomo => {
+            version(core)?;
+            restful::config::reload(source.to_string_lossy())?;
+        }
+        CoreType::Singbox => restart(core)?,
+    }
+    if system_proxy::enabled()
+        && let Ok(endpoint) = crate::cli::proxy::proxy_endpoint()
+        && let Ok(owner) = proxy_owner(core)
+    {
+        let _ = system_proxy::activate(&owner, endpoint);
+    }
+    Ok(())
 }
 
 pub(crate) fn journal(core: CoreType) -> Result<String> {
-    let result = output(Command::new("journalctl").args([
-        "--user",
-        "--unit",
-        &unit(core)?,
-        "--lines=150",
-        "--no-pager",
-        "--output=short-iso",
-    ]))?;
+    let mut cmd = Command::new("journalctl");
+    if tun::state(core).is_some() {
+        cmd.args(["--unit", &tun::unit()]);
+    } else {
+        cmd.args(["--user", "--unit", &unit(core)?]);
+    }
+    let result = output(cmd.args(["--lines=150", "--no-pager", "--output=short-iso"]))?;
     Ok(String::from_utf8_lossy(&result.stdout).into_owned())
 }

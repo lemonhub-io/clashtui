@@ -4,6 +4,9 @@ ConditionPathIsExecutable=%h/.local/clashtui/mihomo/mihomo
 
 [Service]
 ExecStart="%h/.local/clashtui/mihomo/mihomo" -d "%h/.local/clashtui/mihomo/config"
+ExecStartPost=-/usr/bin/lemonroute network-sync %n mihomo "%h/.local/clashtui/mihomo/config/config.yaml"
+ExecStopPost=-/usr/bin/lemonroute network-release %n
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=%t/bus
 Restart=on-failure
 RestartSec=3
 NoNewPrivileges=yes

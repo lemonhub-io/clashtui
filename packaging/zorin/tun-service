@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+uid=${PKEXEC_UID:-}
+case "$uid" in ''|0|*[!0-9]*) exit 2 ;; esac
+[ "$#" -eq 1 ] || exit 2
+[ "$(id -u)" -eq 0 ] || exit 2
+case "$1" in
+  start) /usr/bin/systemctl daemon-reload ;;
+  stop|restart) ;;
+  *) exit 2 ;;
+esac
+exec /usr/bin/systemctl "$1" "lemonroute-tun@$uid.service"

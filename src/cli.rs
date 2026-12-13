@@ -3,6 +3,7 @@ pub(crate) mod proxy;
 use crate::{
     config::{self, CONFIG},
     functions::file::profile,
+    network::{system_proxy, tun},
     service,
 };
 use anyhow::{Context, Result};
@@ -37,6 +38,15 @@ pub(crate) enum Action {
     },
     /// Show or change the active core's routing mode
     Mode { mode: Option<service::Mode> },
+    #[command(hide = true)]
+    NetworkSync {
+        owner: String,
+        #[arg(requires = "path")]
+        core: Option<crate::config::CoreType>,
+        path: Option<std::path::PathBuf>,
+    },
+    #[command(hide = true)]
+    NetworkRelease { owner: String },
 }
 
 #[derive(Subcommand)]
@@ -66,7 +76,20 @@ pub(crate) enum ServiceAction {
     Restart,
 }
 
-pub(crate) fn run(action: Action) -> Result<()> {
+pub(crate) fn run(action: Action, config_dir: Option<std::path::PathBuf>) -> Result<()> {
+    let action = match action {
+        Action::NetworkSync { owner, core, path } => {
+            let (core, path) = match (core, path) {
+                (Some(core), Some(path)) => (core, path),
+                (None, None) => tun::requested_config()?,
+                _ => anyhow::bail!("Missing proxy configuration"),
+            };
+            return system_proxy::on_start(&owner, core, &path);
+        }
+        Action::NetworkRelease { owner } => return system_proxy::release(&owner),
+        action => action,
+    };
+    config::init(config_dir)?;
     match action {
         Action::Proxy { command } => proxy::run(command),
         Action::Profile { command } => {
@@ -133,5 +156,6 @@ pub(crate) fn run(action: Action) -> Result<()> {
             }
             Ok(())
         }
+        Action::NetworkSync { .. } | Action::NetworkRelease { .. } => unreachable!(),
     }
 }

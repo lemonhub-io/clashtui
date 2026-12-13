@@ -12,6 +12,8 @@ export type Overview = {
   profile: string | null
   autoStart: boolean
   tun: boolean
+  systemProxy: boolean
+  systemProxyActive: boolean
 }
 export type Profile = {
   name: string
@@ -35,7 +37,7 @@ export type TrafficTotals = { downloadTotal: number; uploadTotal: number }
 export type Connections = TrafficTotals & { connections: Link[] | null }
 
 export type Action =
-  | { type: 'power' | 'autoStart'; enable: boolean }
+  | { type: 'power' | 'autoStart' | 'systemProxy' | 'tun'; enable: boolean }
   | { type: 'restart' | 'proxyTerminal' | 'openFolder' | 'openReleases' | 'refreshAll' }
   | { type: 'switchCore'; core: Core }
   | { type: 'installCore'; path?: string }

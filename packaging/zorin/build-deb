@@ -17,7 +17,7 @@ Section: net
 Priority: optional
 Architecture: amd64
 Maintainer: lemonhub-io <305792375+lemonhub-io@users.noreply.github.com>
-Depends: libc6 (>= 2.35), libgcc-s1, libglib2.0-0, libgtk-3-0, libwebkit2gtk-4.1-0, libayatana-appindicator3-1, systemd, curl, ca-certificates, python3, xdg-utils
+Depends: libc6 (>= 2.35), libgcc-s1, libglib2.0-0, libgtk-3-0, libwebkit2gtk-4.1-0, libayatana-appindicator3-1, systemd, curl, ca-certificates, python3, xdg-utils, policykit-1, gsettings-desktop-schemas, dconf-gsettings-backend
 Recommends: xfce4-terminal | x-terminal-emulator
 Conflicts: clashtui
 Replaces: clashtui
@@ -32,9 +32,13 @@ install -Dm644 "$source_dir/lemonroute.desktop" "$package/usr/share/applications
 install -Dm644 icons/128x128.png "$package/usr/share/icons/hicolor/128x128/apps/lemonroute.png"
 install -Dm644 LICENSE "$package/usr/share/doc/lemonroute/copyright"
 install -Dm644 docs/zorin17.md "$package/usr/share/doc/lemonroute/zorin17.md"
-for file in "$source_dir/"*.service; do
+for file in "$source_dir/"*_mihomo.service "$source_dir/"*_singbox.service; do
   install -Dm644 "$file" "$package/usr/lib/systemd/user/$(basename "$file")"
 done
+install -Dm644 "$source_dir/lemonroute-tun@.service" "$package/usr/lib/systemd/system/lemonroute-tun@.service"
+install -Dm755 "$source_dir/tun-run" "$package/usr/lib/lemonroute/tun-run"
+install -Dm755 "$source_dir/tun-service" "$package/usr/lib/lemonroute/tun-service"
+install -Dm644 "$source_dir/io.lemonhub.lemonroute.tun.policy" "$package/usr/share/polkit-1/actions/io.lemonhub.lemonroute.tun.policy"
 install -Dm644 "$source_dir/mihomo.yaml" "$package/usr/share/lemonroute/mihomo.yaml"
 install -Dm644 "$source_dir/sing-box.json" "$package/usr/share/lemonroute/sing-box.json"
 

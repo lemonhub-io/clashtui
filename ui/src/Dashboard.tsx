@@ -210,7 +210,7 @@ export function Dashboard({ overview, busy, power, setMode, openTerminal, openSe
       })}
       <div className="stat last-stat"><span className="metric-icon"><CircuitBoard size={17} /></span>
         <div><div className="label">本地代理</div><strong className="endpoint">{overview?.port ?? '—'}</strong>
-          <div className="muted stat-detail">{overview?.port ? '应用需使用此代理地址' : stateLabel(overview?.state)}</div>
+          <div className="muted stat-detail">{overview?.systemProxyActive ? '系统代理已开启' : overview?.port ? '应用可手动使用此代理地址' : stateLabel(overview?.state)}</div>
         </div>
       </div>
     </div>

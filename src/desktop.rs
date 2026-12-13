@@ -8,6 +8,7 @@ use crate::{
         file::{profile, template, template_dir},
         restful,
     },
+    network::{system_proxy, tun},
     service::{self, Mode},
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -37,6 +38,8 @@ struct Overview {
     profile: Option<String>,
     auto_start: bool,
     tun: bool,
+    system_proxy: bool,
+    system_proxy_active: bool,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -105,6 +108,12 @@ enum Action {
         mode: Mode,
     },
     ProxyTerminal,
+    SystemProxy {
+        enable: bool,
+    },
+    Tun {
+        enable: bool,
+    },
     AddSubscription {
         name: String,
         url: String,
@@ -191,15 +200,18 @@ async fn overview() -> CommandResult<Overview> {
             .as_ref()
             .and_then(|config| config["mode"].as_str())
             .map(str::to_owned);
-        let port = if version.is_some() {
-            proxy::proxy_endpoint().ok().map(|addr| addr.to_string())
+        let endpoint = version.as_ref().and_then(|_| proxy::proxy_endpoint().ok());
+        let port = endpoint.map(|addr| addr.to_string());
+        let tun = tun::state(core).as_deref() == Some("active");
+        let system_proxy = system_proxy::enabled();
+        let system_proxy_active = if let Some(endpoint) = endpoint
+            && system_proxy
+            && let Ok(owner) = service::proxy_owner(core)
+        {
+            system_proxy::activate(&owner, endpoint).unwrap_or(false)
         } else {
-            None
+            false
         };
-        let tun = live
-            .as_ref()
-            .and_then(|config| config["tun"]["enable"].as_bool())
-            .unwrap_or(false);
         let auto_start = installed && service::state(core, "is-enabled")? == "enabled";
         Ok(Overview {
             core,
@@ -211,6 +223,8 @@ async fn overview() -> CommandResult<Overview> {
             profile,
             auto_start,
             tun,
+            system_proxy,
+            system_proxy_active,
         })
     })
     .await
@@ -421,6 +435,26 @@ async fn perform(action: Action) -> CommandResult<serde_json::Value> {
             }
             Action::SetMode { mode } => service::set_mode(mode)?,
             Action::ProxyTerminal => proxy_terminal()?,
+            Action::SystemProxy { enable } => {
+                let previous = system_proxy::enabled();
+                system_proxy::set_enabled(enable)?;
+                if enable && service::state(core, "is-active")? == "active" {
+                    let apply = || {
+                        let endpoint = proxy::proxy_endpoint()?;
+                        let owner = service::proxy_owner(core)?;
+                        system_proxy::activate(&owner, endpoint)
+                    };
+                    match apply() {
+                        Ok(true) => {}
+                        Ok(false) => bail!("系统代理已由其他程序接管，请先关闭再开启"),
+                        Err(error) => {
+                            system_proxy::set_enabled(previous)?;
+                            return Err(error);
+                        }
+                    }
+                }
+            }
+            Action::Tun { enable } => tun::switch(core, enable)?,
             Action::SwitchCore { core: next } => {
                 if next != core {
                     let was_running = matches!(
@@ -718,6 +752,9 @@ pub(crate) fn run(path: Option<PathBuf>) -> Result<()> {
         .plugin(tauri_plugin_dialog::init())
         .setup(move |app| {
             config::init(path)?;
+            let _ = Command::new("systemctl")
+                .args(["--user", "daemon-reload"])
+                .output();
             let show = MenuItem::with_id(app, "show", "打开 LemonRoute", true, None::<&str>)?;
             let power = MenuItem::with_id(app, "power", "切换代理核心", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "退出 LemonRoute", true, None::<&str>)?;

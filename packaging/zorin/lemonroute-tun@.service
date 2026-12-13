@@ -1,0 +1,16 @@
+[Unit]
+Description=LemonRoute TUN for user %i
+After=network.target
+
+[Service]
+Type=exec
+User=%i
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/%i/bus
+Environment=XDG_RUNTIME_DIR=/run/user/%i
+ExecStart=/usr/lib/lemonroute/tun-run
+ExecStartPost=-/usr/bin/lemonroute network-sync %n
+ExecStopPost=-/usr/bin/lemonroute network-release %n
+AmbientCapabilities=CAP_NET_ADMIN
+CapabilityBoundingSet=CAP_NET_ADMIN
+NoNewPrivileges=yes
+UMask=0077

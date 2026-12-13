@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+IFS=' ' read -r core brand < "$HOME/.local/state/lemonroute/tun-launch"
+case "$brand" in lemonroute|clashtui) ;; *) exit 1 ;; esac
+dir="$HOME/.local/$brand/$core"
+case "$core" in
+  mihomo) exec "$dir/mihomo" -d "$dir/config" -f "$dir/config/.lemonroute-tun.yaml" ;;
+  sing-box) exec "$dir/sing-box" run -D "$dir/config" -c "$dir/config/.lemonroute-tun.json" ;;
+  *) exit 1 ;;
+esac
