@@ -1,5 +1,5 @@
 [Unit]
-Description=ClashTUI Mihomo core
+Description=LemonRoute legacy Mihomo core
 ConditionPathIsExecutable=%h/.local/clashtui/mihomo/mihomo
 
 [Service]

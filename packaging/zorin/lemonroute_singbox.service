@@ -1,0 +1,13 @@
+[Unit]
+Description=LemonRoute sing-box core
+ConditionPathIsExecutable=%h/.local/lemonroute/sing-box/sing-box
+
+[Service]
+ExecStart="%h/.local/lemonroute/sing-box/sing-box" run -D "%h/.local/lemonroute/sing-box/config" -c "%h/.local/lemonroute/sing-box/config/config.json"
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target

@@ -241,17 +241,16 @@ impl ProfileManager {
     }
     pub fn get<S: AsRef<str>>(&self, name: S) -> Option<Profile> {
         let name = name.as_ref();
-        self.mihomo
-            .profiles
-            .get(name)
-            .cloned()
-            .or_else(|| self.singbox.profiles.get(name).cloned())
-            .map(|data| Profile {
-                name: name.to_string(),
-                dtype: data.dtype,
-                no_pp: data.no_pp,
-                update_with_proxy: data.update_with_proxy,
-            })
+        let profiles = match self.core_type {
+            crate::config::CoreType::Mihomo => &self.mihomo.profiles,
+            crate::config::CoreType::Singbox => &self.singbox.profiles,
+        };
+        profiles.get(name).cloned().map(|data| Profile {
+            name: name.to_string(),
+            dtype: data.dtype,
+            no_pp: data.no_pp,
+            update_with_proxy: data.update_with_proxy,
+        })
     }
     /// return profile names for the active core only
     pub fn all_for_core(&self) -> Vec<String> {
@@ -262,22 +261,21 @@ impl ProfileManager {
     }
     pub fn remove<S: AsRef<str>>(&mut self, name: S) -> Option<Profile> {
         let name = name.as_ref();
-        let from_mihomo = self.mihomo.profiles.remove(name).map(|data| Profile {
-            name: name.to_string(),
-            dtype: data.dtype,
-            no_pp: data.no_pp,
-            update_with_proxy: data.update_with_proxy,
-        });
-        if from_mihomo.is_some() {
-            return from_mihomo;
+        let core = match self.core_type {
+            crate::config::CoreType::Mihomo => &mut self.mihomo,
+            crate::config::CoreType::Singbox => &mut self.singbox,
+        };
+        if core.cur_profile.as_deref() == Some(name) {
+            core.cur_profile = None;
         }
-        self.singbox.profiles.remove(name).map(|data| Profile {
+        core.profiles.remove(name).map(|data| Profile {
             name: name.to_string(),
             dtype: data.dtype,
             no_pp: data.no_pp,
             update_with_proxy: data.update_with_proxy,
         })
     }
+
     pub fn get_current(&self) -> Option<Profile> {
         match self.core_type {
             crate::config::CoreType::Mihomo => {
@@ -301,19 +299,21 @@ impl ProfileManager {
             crate::config::CoreType::Singbox => self.singbox.cur_profile = Some(name),
         }
     }
+    fn active_profiles_mut(&mut self) -> &mut ProfileDataMap {
+        match self.core_type {
+            crate::config::CoreType::Mihomo => &mut self.mihomo.profiles,
+            crate::config::CoreType::Singbox => &mut self.singbox.profiles,
+        }
+    }
     pub fn set_no_pp<S: AsRef<str>>(&mut self, name: S, no_pp: bool) {
         let name = name.as_ref();
-        if let Some(data) = self.mihomo.profiles.get_mut(name) {
-            data.no_pp = no_pp;
-        } else if let Some(data) = self.singbox.profiles.get_mut(name) {
+        if let Some(data) = self.active_profiles_mut().get_mut(name) {
             data.no_pp = no_pp;
         }
     }
     pub fn set_update_with_proxy<S: AsRef<str>>(&mut self, name: S, val: bool) {
         let name = name.as_ref();
-        if let Some(data) = self.mihomo.profiles.get_mut(name) {
-            data.update_with_proxy = val;
-        } else if let Some(data) = self.singbox.profiles.get_mut(name) {
+        if let Some(data) = self.active_profiles_mut().get_mut(name) {
             data.update_with_proxy = val;
         }
     }

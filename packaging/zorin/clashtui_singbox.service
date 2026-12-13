@@ -1,5 +1,5 @@
 [Unit]
-Description=ClashTUI sing-box core
+Description=LemonRoute legacy sing-box core
 ConditionPathIsExecutable=%h/.local/clashtui/sing-box/sing-box
 
 [Service]

@@ -1,225 +1,137 @@
-mod handler;
-#[cfg(target_os = "linux")]
 pub(crate) mod proxy;
-mod utils;
-mod widgets;
 
-pub use handler::handle_cli;
+use crate::{
+    config::{self, CONFIG},
+    functions::file::profile,
+    service,
+};
+use anyhow::{Context, Result};
+use clap::{Parser, Subcommand};
 
-#[derive(clap::Parser)]
-#[cfg_attr(debug_assertions, derive(Debug))]
-#[command(
-    version = utils::PKG_VERSION,
-    long_version = utils::FULL_VERSION,
-    about,
-    after_help=concat!("If you have any question or suggestion, please visit ", env!("CARGO_PKG_REPOSITORY"))
-)]
-/// Mihomo (Clash.Meta) TUI Client
-///
-/// A tool for mihomo, also support other Clash API
-pub struct Cmds {
-    #[command(subcommand)]
-    pub(crate) command: Option<ArgCommand>,
-    #[arg(long, require_equals=true, num_args=0..=1, default_missing_value=None)]
-    // `clashtui --generate-shell-completion` in fact get `Some(None)`
-    // while `clashtui` get `None`
-    /// generate shell completion
-    generate_shell_completion: Option<Option<clap_complete::Shell>>,
-    #[arg(long, require_equals = true)]
-    /// specify the ClashTUI config directory
+#[derive(Parser)]
+#[command(version, about)]
+pub(crate) struct Args {
+    /// Load an alternate configuration directory
+    #[arg(long, global = true)]
     pub config_dir: Option<std::path::PathBuf>,
-    #[arg(long, short, action=clap::ArgAction::Count)]
-    /// increase log level, default is Warning
-    pub verbose: u8,
-    #[cfg(feature = "customized-theme")]
-    #[arg(long)]
-    /// allow theme change without restart
-    load_theme_realtime: bool,
+    #[command(subcommand)]
+    pub command: Option<Action>,
 }
 
-/// Parse args, also handle envs(like `CLASHTUI_CONFIG_DIR`)
-pub fn from_env() -> Cmds {
-    use clap::Parser;
-    let instance = Cmds::parse();
-
-    Cmds {
-        config_dir: instance.config_dir.or_else(|| {
-            std::env::var_os("CLASHTUI_CONFIG_DIR")
-                .filter(|value| !value.is_empty())
-                .map(std::path::PathBuf::from)
-        }),
-        ..instance
-    }
-}
-
-impl Cmds {
-    /// `--generate_shell_completion` and `migrate`
-    pub fn handle_early_exit(self) -> Option<Self> {
-        if let Some(generate_shell_completion) = self.generate_shell_completion {
-            utils::gen_complete(generate_shell_completion);
-            eprint!("generate completion success");
-            return None;
-        }
-
-        #[cfg(feature = "customized-theme")]
-        if self.load_theme_realtime {
-            crate::tui::Theme::enable_realtime();
-        }
-
-        Some(self)
-    }
-}
-
-#[derive(clap::Subcommand)]
-#[cfg_attr(debug_assertions, derive(Debug))]
-pub(crate) enum ArgCommand {
-    /// profile related
-    Profile {
-        #[command(subcommand)]
-        command: ProfileCommand,
-    },
-    #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
-    /// service related
-    Service {
-        #[command(subcommand)]
-        command: ServiceCommand,
-    },
-    #[cfg(target_os = "linux")]
-    /// run a program through the active core
+#[derive(Subcommand)]
+pub(crate) enum Action {
+    /// Run a command with the core's local proxy environment
     Proxy {
         #[command(subcommand)]
         command: proxy::ProxyCommand,
     },
-    /// set proxy mode,
-    /// leave empty to get current mode
-    Mode {
+    /// List, update or select a profile
+    Profile {
         #[command(subcommand)]
-        mode: Option<ModeCommand>,
+        command: ProfileAction,
     },
-    /// check for update
-    Update {
-        /// check ci/alpha release instead
-        #[arg(long, short = 'c')]
-        ci: bool,
-        /// target to check
+    /// Start, stop or restart the selected core
+    Service {
         #[command(subcommand)]
-        target: Target,
+        command: ServiceAction,
     },
+    /// Show or change the active core's routing mode
+    Mode { mode: Option<service::Mode> },
 }
 
-#[derive(Debug, clap::Subcommand)]
-pub(crate) enum Target {
-    /// check for ClashTUI
-    Clashtui,
-    /// check for Mihomo
-    Mihomo,
-}
-
-#[derive(clap::Subcommand)]
-#[cfg_attr(debug_assertions, derive(Debug))]
-pub(crate) enum ModeCommand {
-    /// rule
-    Rule,
-    /// direct
-    Direct,
-    /// global
-    Global,
-}
-
-#[derive(Clone, clap::ValueEnum)]
-#[cfg_attr(debug_assertions, derive(Debug))]
-pub(crate) enum ProfileTypeFilter {
-    /// file-based profiles
-    File,
-    /// URL-based profiles
-    Url,
-    /// template-based profiles
-    Template,
-    /// sing-box profiles
-    Singbox,
-}
-
-impl ProfileTypeFilter {
-    fn matches(&self, dtype: &crate::config::database::ProfileType) -> bool {
-        matches!(
-            (self, dtype),
-            (
-                ProfileTypeFilter::File,
-                crate::config::database::ProfileType::File
-            ) | (
-                ProfileTypeFilter::Url,
-                crate::config::database::ProfileType::Url(_)
-            ) | (
-                ProfileTypeFilter::Template,
-                crate::config::database::ProfileType::Template { .. },
-            ) | (
-                ProfileTypeFilter::Singbox,
-                crate::config::database::ProfileType::Singbox
-            )
-        )
-    }
-}
-
-#[derive(clap::Subcommand)]
-#[cfg_attr(debug_assertions, derive(Debug))]
-pub(crate) enum ProfileCommand {
-    /// update the selected profile or all
-    Update {
-        /// update all profiles,
-        /// this will also update config clash is using,
-        /// while --name does not
-        #[arg(short, long)]
-        all: bool,
-        /// the profile name
-        #[arg(short, long)]
-        name: Option<String>,
-        /// update profile with proxy
-        #[arg(long)]
-        with_proxy: bool,
-        /// update profile with proxyprovider removed
-        #[arg(long)]
-        without_proxyprovider: bool,
-        /// filter by profile type
-        #[arg(long, value_enum)]
-        r#type: Option<ProfileTypeFilter>,
-    },
-    /// select profile
-    Select {
-        /// the profile name
-        #[arg(short, long)]
-        name: Option<String>,
-    },
-    /// list all profile
+#[derive(Subcommand)]
+pub(crate) enum ProfileAction {
     List {
-        /// without domain hint
         #[arg(long)]
         name_only: bool,
-        /// filter by profile type
-        #[arg(long, value_enum)]
-        r#type: Option<ProfileTypeFilter>,
+    },
+    Select {
+        #[arg(long, short)]
+        name: Option<String>,
+    },
+    Update {
+        #[arg(long, short, group = "profiles", required_unless_present = "all")]
+        name: Option<String>,
+        #[arg(long, short, group = "profiles")]
+        all: bool,
+        #[arg(long)]
+        with_proxy: bool,
     },
 }
 
-#[derive(clap::Subcommand)]
-#[cfg_attr(debug_assertions, derive(Debug))]
-pub(crate) enum ServiceCommand {
-    /// start/restart service, can be soft
-    Restart {
-        /// restart by send POST request to mihomo
-        #[arg(short, long)]
-        soft: bool,
-    },
-    /// stop service
+#[derive(Subcommand)]
+pub(crate) enum ServiceAction {
+    Start,
     Stop,
+    Restart,
 }
 
-// use crate::backend::Mode;
-// impl From<ModeCommand> for Mode {
-//     fn from(value: ModeCommand) -> Self {
-//         match value {
-//             ModeCommand::Rule => Mode::Rule,
-//             ModeCommand::Direct => Mode::Direct,
-//             ModeCommand::Global => Mode::Global,
-//         }
-//     }
-// }
+pub(crate) fn run(action: Action) -> Result<()> {
+    match action {
+        Action::Proxy { command } => proxy::run(command),
+        Action::Profile { command } => {
+            let _lock = config::operation_lock()?;
+            match command {
+                ProfileAction::List { name_only } => {
+                    let mut profiles = profile::db::get_all();
+                    profiles.sort_by(|left, right| left.name.cmp(&right.name));
+                    for item in profiles {
+                        if name_only {
+                            println!("{}", item.name);
+                        } else {
+                            println!(
+                                "{} {}",
+                                item.name,
+                                item.dtype.get_domain().unwrap_or_default()
+                            );
+                        }
+                    }
+                }
+                ProfileAction::Select { name } => {
+                    if let Some(name) = name {
+                        let item = profile::db::get(&name).context("Profile not found")?;
+                        tokio::runtime::Runtime::new()?.block_on(profile::select(item))?;
+                    } else if let Some(item) = CONFIG.data.lock().unwrap().get_current() {
+                        println!("{}", item.name);
+                    }
+                }
+                ProfileAction::Update {
+                    name, with_proxy, ..
+                } => {
+                    let profiles = if let Some(name) = name {
+                        vec![profile::db::get(&name).context("Profile not found")?]
+                    } else {
+                        profile::db::get_all()
+                    };
+                    let runtime = tokio::runtime::Runtime::new()?;
+                    for item in profiles {
+                        let name = item.name.clone();
+                        runtime.block_on(profile::update_profile(item, with_proxy))?;
+                        println!("{name}");
+                    }
+                }
+            }
+            Ok(())
+        }
+        Action::Service { command } => {
+            let _lock = config::operation_lock()?;
+            let core = CONFIG.core_type();
+            match command {
+                ServiceAction::Start => service::start(core),
+                ServiceAction::Stop => service::control(core, "stop"),
+                ServiceAction::Restart => service::restart(core),
+            }
+        }
+        Action::Mode { mode } => {
+            if let Some(mode) = mode {
+                service::set_mode(mode)?;
+            } else {
+                println!(
+                    "{}",
+                    service::live_config()?["mode"].as_str().unwrap_or_default()
+                );
+            }
+            Ok(())
+        }
+    }
+}

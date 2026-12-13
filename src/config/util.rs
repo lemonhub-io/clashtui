@@ -1,45 +1,42 @@
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 
 pub mod defs {
     pub const CONFIG_FILE: &str = "config.yaml";
     pub const DATA_FILE: &str = "clashtui.db";
     pub const CORE_OVERRIDE_FILE: &str = "core_override_config.yaml";
     pub const CORE_OVERRIDE_SINGBOX_FILE: &str = "core_override_config.json";
-    #[cfg(feature = "customized-theme")]
-    pub const THEME_FILE: &str = "theme.yaml";
     pub const PROFILE_YAMLS_DIR: &str = "profiles";
     pub const PROFILE_JSONS_DIR: &str = "profiles";
     pub const TEMPLATE_DIR: &str = "templates";
-    pub const KEYMAP_FILE: &str = "keymap.yaml";
     pub const PROXY_PROVIDERS_DIR: &str = "proxy-providers";
 }
 
 pub(super) fn load_home_dir() -> Result<std::path::PathBuf> {
-    use std::{env, path};
-    let data_dir = env::current_exe()
-        .context("Err loading exe_file_path")?
-        .parent()
-        .context("Err finding exe_dir")?
-        .join("data");
-    if option_env!("CLASHTUI_DEB").is_none() && data_dir.is_dir() {
-        // portable mode
-        Ok(data_dir)
-    } else {
-        if cfg!(target_os = "linux") {
-            env::var_os("XDG_CONFIG_HOME")
-                .map(path::PathBuf::from)
-                .filter(|path| path.is_absolute())
-                .or(env::var_os("HOME").map(|h| path::PathBuf::from(h).join(".config")))
-        } else if cfg!(target_os = "windows") {
-            env::var_os("APPDATA").map(path::PathBuf::from)
-        } else if cfg!(target_os = "macos") {
-            env::var_os("HOME").map(|h| path::PathBuf::from(h).join(".config"))
-        } else {
-            bail!("Not supported platform")
-        }
-        .map(|c| c.join("clashtui"))
-        .context("failed to load home dir")
+    use std::{env, path::PathBuf};
+    let root = env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
+        .context("No desktop configuration directory")?;
+    let current = root.join("lemonroute");
+    let legacy = root.join("clashtui");
+    if !current.join(defs::CONFIG_FILE).is_file() && legacy.join(defs::CONFIG_FILE).is_file() {
+        return Ok(legacy);
     }
+    Ok(current)
+}
+
+pub fn write_atomic(
+    path: &std::path::Path,
+    write: impl FnOnce(&std::fs::File) -> Result<()>,
+) -> Result<()> {
+    let parent = path.parent().context("Missing configuration directory")?;
+    std::fs::create_dir_all(parent)?;
+    let file = tempfile::NamedTempFile::new_in(parent)?;
+    write(file.as_file())?;
+    file.as_file().sync_all()?;
+    file.persist(path)?;
+    Ok(())
 }
 
 macro_rules! load_save {
@@ -47,9 +44,7 @@ macro_rules! load_save {
         impl $id {
             pub fn to_file(&self) -> Result<()> {
                 let path = DATA_DIR.get().unwrap().join($name);
-                let fp = std::fs::File::create(&path)
-                    .with_context(|| format!("Failed to create {}", path.display()))?;
-                serde_yml::to_writer(fp, &self)
+                write_atomic(&path, |file| Ok(serde_yml::to_writer(file, self)?))
                     .with_context(|| format!("Failed to write {}", path.display()))
             }
         }
@@ -77,31 +72,4 @@ macro_rules! load_save {
             }
         }
     };
-}
-
-#[cfg(test)]
-mod tests {
-    #[cfg(target_os = "macos")]
-    use super::load_home_dir;
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn load_home_dir_macos_uses_home_dot_config() {
-        // When not in portable mode, macOS uses $HOME/.config/clashtui
-        let exe_dir = std::env::current_exe()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .to_path_buf();
-        let portable_data = exe_dir.join("data");
-        if portable_data.exists() && portable_data.is_dir() {
-            eprintln!("skipping: portable data dir exists at {:?}", portable_data);
-            return;
-        }
-        let result = load_home_dir().unwrap();
-        assert!(
-            result.ends_with(".config/clashtui"),
-            "expected path ending with .config/clashtui, got: {result:?}"
-        );
-    }
 }

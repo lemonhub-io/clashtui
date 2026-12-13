@@ -101,7 +101,7 @@ impl ClashConfig {
     }
 }
 
-#[derive(Debug, Serialize, Deserialize, Clone, Copy, strum::VariantArray)]
+#[derive(Debug, Serialize, Deserialize, Clone, Copy)]
 #[serde(rename_all = "lowercase")]
 pub enum Mode {
     #[serde(alias = "Rule")]
@@ -122,7 +122,7 @@ impl std::fmt::Display for Mode {
     }
 }
 
-#[derive(Debug, Serialize, Deserialize, Clone, Copy, strum::VariantArray)]
+#[derive(Debug, Serialize, Deserialize, Clone, Copy)]
 #[serde(rename_all = "lowercase")]
 pub enum LogLevel {
     Silent,
@@ -160,7 +160,7 @@ impl std::fmt::Display for TunConfig {
     }
 }
 
-#[derive(Debug, Serialize, Deserialize, Clone, Copy, strum::VariantArray)]
+#[derive(Debug, Serialize, Deserialize, Clone, Copy)]
 pub enum TunStack {
     #[serde(alias = "Mixed")]
     Mixed,

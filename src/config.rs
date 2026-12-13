@@ -14,13 +14,13 @@ use core::*;
 use database::*;
 use std::{
     path::PathBuf,
-    sync::atomic::{AtomicBool, Ordering},
     sync::{Mutex, OnceLock},
 };
-use util::*;
+pub(crate) use util::write_atomic;
+use util::{defs, load_home_dir};
 
 mod core;
-pub use core::{CoreType, ServiceController};
+pub use core::CoreType;
 #[macro_use]
 mod util;
 pub mod database;
@@ -28,22 +28,7 @@ pub mod database;
 /// Load using [init]
 pub const CONFIG: Wrapper = Wrapper;
 
-static CORE_MISMATCH: AtomicBool = AtomicBool::new(false);
-
-/// Set when StatusTab detects the API is serving data from a different core
-/// than the configured one.
-pub fn set_core_mismatch(mismatch: bool) {
-    CORE_MISMATCH.store(mismatch, Ordering::Release);
-}
-
-/// True when the running core does not match the configured core type.
-/// Tabs should skip displaying API data when this returns true.
-pub fn is_core_mismatch() -> bool {
-    CORE_MISMATCH.load(Ordering::Acquire)
-}
-
 static DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
-static CONFIG_ROOT: OnceLock<PathBuf> = OnceLock::new();
 static _CONFIG: OnceLock<Config> = OnceLock::new();
 
 /// Wrapper around [Config], only propose is be deref-ed as [Config]
@@ -64,7 +49,6 @@ pub struct Config {
     pub cfg_file: ConfigFile,
     pub data: Mutex<ProfileManager>,
     pub external_controller: String,
-    pub proxy_addr: String,
     pub secret: Option<String>,
     pub global_ua: Option<String>,
     pub singbox_external_controller: String,
@@ -177,9 +161,6 @@ impl Config {
             cfg_file,
             data,
             external_controller: basic_info.get_external_controller(),
-            proxy_addr: basic_info
-                .get_proxy_addr()
-                .context("Failed to determine proxy port")?,
             secret: basic_info.secret,
             global_ua: basic_info.global_ua,
             singbox_external_controller: singbox_controller,
@@ -192,14 +173,14 @@ impl Config {
     pub fn save(&self) -> Result<()> {
         self.data.lock().unwrap().to_file()
     }
-    pub fn controller_for_core(&self) -> &str {
-        match self.data.lock().unwrap().core_type {
+    pub fn controller_for_core(&self, core: CoreType) -> &str {
+        match core {
             CoreType::Mihomo => &self.external_controller,
             CoreType::Singbox => &self.singbox_external_controller,
         }
     }
-    pub fn secret_for_core(&self) -> Option<&str> {
-        match self.data.lock().unwrap().core_type {
+    pub fn secret_for_core(&self, core: CoreType) -> Option<&str> {
+        match core {
             CoreType::Mihomo => self.secret.as_deref(),
             CoreType::Singbox => self.singbox_secret.as_deref(),
         }
@@ -226,6 +207,7 @@ pub fn init(base_path: Option<PathBuf>) -> Result<()> {
         std::path::absolute(&path).context(format!("{} is not an absolute path", path.display()))?
     };
 
+    let _lock = lock_file(&config_root)?;
     let is_first_run = !config_root.join(defs::CONFIG_FILE).exists();
 
     std::fs::create_dir_all(config_root.join("mihomo"))
@@ -233,7 +215,6 @@ pub fn init(base_path: Option<PathBuf>) -> Result<()> {
     std::fs::create_dir_all(config_root.join("sing-box"))
         .context("Failed to create sing-box data directory")?;
 
-    CONFIG_ROOT.set(config_root.clone()).ok();
     if DATA_DIR.set(config_root).is_err() {
         unreachable!("init twice")
     }
@@ -256,6 +237,15 @@ pub fn init(base_path: Option<PathBuf>) -> Result<()> {
         if !singbox_override.exists() {
             fs::write(&singbox_override, default_singbox_override())
                 .with_context(|| format!("Failed to write {}", singbox_override.display()))?;
+        }
+        for directory in [
+            template_path(),
+            singbox_template_path(),
+            profile_yamls_path(),
+            profile_jsons_path(),
+            singbox_proxy_providers_path(),
+        ] {
+            fs::create_dir_all(directory)?;
         }
         let db = path.join(defs::DATA_FILE);
         if !db.exists() {
@@ -304,25 +294,13 @@ pub fn init_config() -> Result<()> {
 }
 
 fn default_mihomo_override() -> &'static str {
-    if cfg!(target_os = "linux") && option_env!("CLASHTUI_DEB").is_some() {
-        include_str!("../packaging/zorin/mihomo.yaml")
-    } else {
-        BasicInfo::DEFAULT
-    }
+    include_str!("../packaging/zorin/mihomo.yaml")
 }
 
 fn default_singbox_override() -> &'static str {
-    if cfg!(target_os = "linux") && option_env!("CLASHTUI_DEB").is_some() {
-        include_str!("../packaging/zorin/sing-box.json")
-    } else {
-        DEFAULT_SINGBOX_BASIC_CONFIG
-    }
+    include_str!("../packaging/zorin/sing-box.json")
 }
 
-#[cfg(feature = "customized-theme")]
-pub fn theme_path() -> PathBuf {
-    DATA_DIR.get().unwrap().join(defs::THEME_FILE)
-}
 fn mihomo_dir() -> PathBuf {
     DATA_DIR.get().unwrap().join("mihomo")
 }
@@ -364,27 +342,24 @@ pub fn load_basic_singbox() -> anyhow::Result<serde_json::Value> {
     let fp = std::fs::File::open(singbox_dir().join(defs::CORE_OVERRIDE_SINGBOX_FILE))?;
     serde_json::from_reader(fp).map_err(|e| e.into())
 }
-pub const DEFAULT_SINGBOX_BASIC_CONFIG: &str = r#"{
-  "experimental": {
-    "clash_api": {
-      "external_controller": "127.0.0.1:9090",
-      "secret": ""
-    }
-  },
-  "inbounds": [
-    {
-      "type": "mixed",
-      "tag": "mixed-in",
-      "listen": "::",
-      "listen_port": 7890
-    }
-  ],
-  "log": {
-    "level": "info"
-  }
-}"#;
-pub fn keymap_path() -> PathBuf {
-    DATA_DIR.get().unwrap().join(defs::KEYMAP_FILE)
+fn lock_file(root: &std::path::Path) -> Result<std::fs::File> {
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(root.join(".operation.lock"))?;
+    ensure!(
+        lock.try_lock().is_ok(),
+        "Another LemonRoute operation is in progress"
+    );
+    Ok(lock)
+}
+
+pub fn operation_lock() -> Result<std::fs::File> {
+    let lock = lock_file(&config_dir_path())?;
+    *CONFIG.data.lock().unwrap() = ProfileManager::from_file()?;
+    Ok(lock)
 }
 
 load_save!(BasicInfo, defs::CORE_OVERRIDE_FILE, no_save, "mihomo");
@@ -394,19 +369,6 @@ load_save!(ProfileManager, defs::DATA_FILE);
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn core_mismatch_flag_defaults_false() {
-        assert!(!is_core_mismatch());
-    }
-
-    #[test]
-    fn core_mismatch_flag_toggle() {
-        set_core_mismatch(true);
-        assert!(is_core_mismatch());
-        set_core_mismatch(false);
-        assert!(!is_core_mismatch());
-    }
 
     #[test]
     fn core_data_dir_returns_correct_subdir_per_core_type() {

@@ -15,19 +15,23 @@ pub mod db {
         Ok(pm.get(name).unwrap())
     }
     pub fn remove(pf: Profile) -> anyhow::Result<()> {
-        for path in [
-            PROFILE_JSONS_PATH.join(format!("{}.json", pf.name)),
-            PROFILE_YAMLS_PATH.join(format!("{}.yaml", pf.name)),
-        ] {
-            if let Err(e) = std::fs::remove_file(&path)
-                && e.kind() != std::io::ErrorKind::NotFound
-            {
-                log::warn!("Failed to Remove profile file {}: {e}", path.display());
-            }
-        }
+        let (directory, extension) = match crate::config::CONFIG.core_type() {
+            crate::config::CoreType::Mihomo => (&*PROFILE_YAMLS_PATH, "yaml"),
+            crate::config::CoreType::Singbox => (&*PROFILE_JSONS_PATH, "json"),
+        };
         let mut pm = pm!();
-        pm.remove(pf.name);
-        pm.to_file()
+        anyhow::ensure!(
+            pm.get_current()
+                .is_none_or(|current| current.name != pf.name),
+            "Switch profiles before deleting the active profile"
+        );
+        pm.remove(&pf.name);
+        pm.to_file()?;
+        match std::fs::remove_file(directory.join(format!("{}.{extension}", pf.name))) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e.into()),
+        }
     }
     pub fn get(name: impl AsRef<str>) -> Option<Profile> {
         pm!().get(name)
@@ -161,7 +165,16 @@ pub async fn update_profile(profile: Profile, with_proxy: bool) -> anyhow::Resul
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent)?;
             }
-            serde_yml::to_writer(std::fs::File::create(&path)?, &content)?;
+            anyhow::ensure!(
+                content
+                    .get("proxies")
+                    .is_some_and(serde_yml::Value::is_sequence)
+                    || content
+                        .get("proxy-providers")
+                        .is_some_and(serde_yml::Value::is_mapping),
+                "The subscription did not return a Mihomo profile"
+            );
+            crate::config::write_atomic(&path, |file| Ok(serde_yml::to_writer(file, &content)?))?;
         }
 
         anyhow::ensure!(
@@ -177,21 +190,23 @@ pub async fn update_profile(profile: Profile, with_proxy: bool) -> anyhow::Resul
         };
 
         let net_updates = fetch_net_resource_statuses(&content, with_proxy).await;
-        serde_yml::to_writer(std::fs::File::create(&path)?, &content)?;
         Ok(UpdateResult {
             name: profile.name.clone(),
             net_updates,
         })
     };
 
-    if result.is_ok() {
-        let cur = db::get_current();
-        if cur.name == profile.name {
-            let _ = select(profile).await;
-        }
+    let result = result?;
+    if crate::config::CONFIG
+        .data
+        .lock()
+        .unwrap()
+        .get_current()
+        .is_some_and(|current| current.name == profile.name)
+    {
+        select(profile).await?;
     }
-
-    result
+    Ok(result)
 }
 
 async fn update_singbox_profile(
@@ -207,8 +222,15 @@ async fn update_singbox_profile(
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let file = std::fs::File::create(&path)?;
-        serde_json::to_writer_pretty(file, &content)?;
+        anyhow::ensure!(
+            content
+                .get("outbounds")
+                .is_some_and(serde_json::Value::is_array),
+            "The subscription did not return a sing-box profile"
+        );
+        crate::config::write_atomic(&path, |file| {
+            Ok(serde_json::to_writer_pretty(file, &content)?)
+        })?;
     }
 
     anyhow::ensure!(
@@ -470,13 +492,91 @@ pub async fn select(profile: Profile) -> anyhow::Result<()> {
     if let Some(ref mut content) = lprofile.content {
         content.remove("clashtui");
     }
-    let out_path = std::path::absolute(std::path::PathBuf::from(&cfg.config_path))
-        .map_err(|e| anyhow::anyhow!("Failed to resolve config path: {e}"))?;
-    lprofile.path = out_path.clone();
-    lprofile.sync_to_disk()?;
-    db::set_current(profile)?;
-    crate::functions::restful::config::reload(out_path.display().to_string())
-        .map_err(|e| anyhow::anyhow!("Config written but reload failed: {e}"))?;
+    let content = serde_yml::to_string(&lprofile.content)?;
+    install_runtime_config(std::path::Path::new(&cfg.config_path), content.as_bytes())?;
+    db::set_current(profile)
+}
+
+pub fn select_base() -> anyhow::Result<()> {
+    use crate::config::{CONFIG, CoreType, load_basic, load_basic_singbox};
+    let core = CONFIG.core_type();
+    let content = match core {
+        CoreType::Mihomo => serde_yml::to_string(&load_basic()?)?,
+        CoreType::Singbox => {
+            let mut content = load_basic_singbox()?;
+            if let Some(map) = content.as_object_mut() {
+                map.entry("outbounds")
+                    .or_insert_with(|| serde_json::json!([{ "type": "direct", "tag": "direct" }]));
+            }
+            serde_json::to_string_pretty(&content)?
+        }
+    };
+    install_runtime_config(
+        std::path::Path::new(crate::service::configuration(core).2),
+        content.as_bytes(),
+    )?;
+    let mut pm = pm!();
+    match core {
+        CoreType::Mihomo => pm.mihomo.cur_profile = None,
+        CoreType::Singbox => pm.singbox.cur_profile = None,
+    }
+    pm.to_file()
+}
+
+fn install_runtime_config(path: &std::path::Path, content: &[u8]) -> anyhow::Result<()> {
+    use crate::{
+        config::{CONFIG, CoreType, write_atomic},
+        functions::restful,
+        service,
+    };
+    use std::io::Write;
+
+    let core = CONFIG.core_type();
+    let parent = path
+        .parent()
+        .ok_or_else(|| anyhow::anyhow!("Missing core configuration directory"))?;
+    std::fs::create_dir_all(parent)?;
+    let mut candidate = tempfile::Builder::new()
+        .suffix(if core == CoreType::Mihomo {
+            ".yaml"
+        } else {
+            ".json"
+        })
+        .tempfile_in(parent)?;
+    candidate.write_all(content)?;
+    candidate.as_file().sync_all()?;
+    if service::installed(core) {
+        service::check_configuration(core, candidate.path())?;
+    }
+    let running = service::state(core, "is-active")? == "active";
+    let previous = match std::fs::read(path) {
+        Ok(bytes) => Some(bytes),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+        Err(err) => return Err(err.into()),
+    };
+    candidate.persist(path)?;
+    if !running {
+        return Ok(());
+    }
+    let reload = || -> anyhow::Result<()> {
+        match core {
+            CoreType::Mihomo => {
+                service::version(core)?;
+                restful::config::reload(path.to_string_lossy())?;
+                Ok(())
+            }
+            CoreType::Singbox => service::restart(core),
+        }
+    };
+    if let Err(error) = reload() {
+        if let Some(previous) = previous {
+            write_atomic(path, |mut file| Ok(file.write_all(&previous)?))?;
+            reload()?;
+        } else {
+            std::fs::remove_file(path)?;
+        }
+        return Err(error.context("Could not activate the new configuration"));
+    }
     Ok(())
 }
 
@@ -548,15 +648,9 @@ async fn select_singbox(profile: Profile) -> anyhow::Result<()> {
         );
     }
 
-    let merged_content = serde_json::to_string_pretty(&config)
-        .map_err(|e| anyhow::anyhow!("Failed to serialize merged config: {e}"))?;
-    std::fs::write(&out_path, merged_content)
-        .map_err(|e| anyhow::anyhow!("Failed to write config to {}: {e}", out_path.display()))?;
-
-    db::set_current(profile)?;
-    crate::functions::restful::config::reload(out_path.display().to_string())
-        .map_err(|e| anyhow::anyhow!("Config written but reload failed: {e}"))?;
-    Ok(())
+    let merged_content = serde_json::to_vec_pretty(&config)?;
+    install_runtime_config(&out_path, &merged_content)?;
+    db::set_current(profile)
 }
 
 pub fn extract_domain(url: &str) -> Option<&str> {

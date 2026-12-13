@@ -2,13 +2,11 @@ use crate::config::CONFIG;
 use minreq::Method;
 
 pub mod config_struct;
-pub mod core_detect;
 #[macro_use]
 mod utils;
 
-use utils::*;
+pub(crate) use utils::{request, request_for_core};
 
-const DEFAULT_PAYLOAD: &str = r#"'{"path": "", "payload": ""}'"#;
 const DEFAULT_TIMEOUT: u64 = 5;
 
 mod headers {
@@ -18,56 +16,8 @@ mod headers {
 
 type Result<T, E = minreq::Error> = core::result::Result<T, E>;
 
-pub mod control {
-    use super::*;
-
-    /// Restart clash core via http
-    ///
-    /// usually, an empty str is returned
-    pub fn restart(payload: Option<String>) -> Result<()> {
-        request(
-            Method::Post,
-            "/restart",
-            Some(payload.unwrap_or(DEFAULT_PAYLOAD.to_string())),
-        )
-        .map(|_| ())
-    }
-
-    /// Get clash core version
-    ///
-    /// for mihomo, it's like `{"meta": true, "version": "v1.1.1"}`
-    pub fn version() -> Result<String> {
-        request(Method::Get, "/version", None).and_then(|r| r.as_str().map(|s| s.to_owned()))
-    }
-}
-
-pub mod cache {
-    use super::*;
-
-    /// Flush fake-IP cache
-    ///
-    /// API: POST /cache/fakeip/flush
-    pub fn flush_fakeip() -> Result<()> {
-        request(Method::Post, "/cache/fakeip/flush", None).map(|_| ())
-    }
-
-    /// Flush DNS cache
-    ///
-    /// API: POST /cache/dns/flush
-    pub fn flush_dns() -> Result<()> {
-        request(Method::Post, "/cache/dns/flush", None).map(|_| ())
-    }
-}
-
-pub mod geo {
-    use super::*;
-
-    /// Update GEO databases
-    ///
-    /// API: POST /configs/geo
-    pub fn upgrade_geo() -> Result<()> {
-        request(Method::Post, "/configs/geo", None).map(|_| ())
-    }
+pub(crate) fn get_json(path: &str) -> Result<serde_json::Value> {
+    request(Method::Get, path, None)?.json()
 }
 
 pub mod config {
@@ -169,7 +119,12 @@ pub mod download {
         let (clean_url, auth_header) = strip_userinfo(url);
         let mut req = minreq::get(&clean_url);
         if with_proxy {
-            req = req.with_proxy(minreq::Proxy::new(&CONFIG.proxy_addr)?)
+            let endpoint = crate::cli::proxy::proxy_endpoint().map_err(|_| {
+                minreq::Error::IoError(std::io::Error::other(
+                    "Start the core before updating through the proxy",
+                ))
+            })?;
+            req = req.with_proxy(minreq::Proxy::new(format!("http://{endpoint}"))?)
         }
         req = req.with_timeout(timeout!()).with_header(
             headers::USER_AGENT,
@@ -202,7 +157,12 @@ pub mod download {
                 }),
             );
         if with_proxy {
-            req = req.with_proxy(minreq::Proxy::new(&CONFIG.proxy_addr)?);
+            let endpoint = crate::cli::proxy::proxy_endpoint().map_err(|_| {
+                minreq::Error::IoError(std::io::Error::other(
+                    "Start the core before updating through the proxy",
+                ))
+            })?;
+            req = req.with_proxy(minreq::Proxy::new(format!("http://{endpoint}"))?);
         }
         if let Some(auth) = auth_header {
             req = req.with_header(headers::AUTHORIZATION, auth);

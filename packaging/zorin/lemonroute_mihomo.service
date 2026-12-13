@@ -1,0 +1,13 @@
+[Unit]
+Description=LemonRoute Mihomo core
+ConditionPathIsExecutable=%h/.local/lemonroute/mihomo/mihomo
+
+[Service]
+ExecStart="%h/.local/lemonroute/mihomo/mihomo" -d "%h/.local/lemonroute/mihomo/config"
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target

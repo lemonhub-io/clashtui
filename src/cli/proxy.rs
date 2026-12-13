@@ -20,9 +20,14 @@ pub(crate) enum ProxyCommand {
 
 pub(crate) fn run(ProxyCommand::Run { command }: ProxyCommand) -> anyhow::Result<()> {
     let endpoint = proxy_endpoint()?;
-    let proxy = format!("http://{endpoint}");
     let mut child = Command::new(&command[0]);
     child.args(&command[1..]);
+    set_proxy_env(&mut child, endpoint);
+    Err(child.exec()).with_context(|| format!("Could not start {}", command[0].to_string_lossy()))
+}
+
+pub(crate) fn set_proxy_env(child: &mut Command, endpoint: SocketAddr) {
+    let proxy = format!("http://{endpoint}");
     for key in [
         "http_proxy",
         "https_proxy",
@@ -41,10 +46,9 @@ pub(crate) fn run(ProxyCommand::Run { command }: ProxyCommand) -> anyhow::Result
     }
     bypass.push_str("localhost,127.0.0.1,::1");
     child.env("no_proxy", &bypass).env("NO_PROXY", bypass);
-    Err(child.exec()).with_context(|| format!("Could not start {}", command[0].to_string_lossy()))
 }
 
-fn proxy_endpoint() -> anyhow::Result<SocketAddr> {
+pub(crate) fn proxy_endpoint() -> anyhow::Result<SocketAddr> {
     let core = CONFIG.core_type();
     let config_path = match core {
         CoreType::Mihomo => &CONFIG.cfg_file.mihomo.core.config_path,
@@ -91,7 +95,7 @@ fn proxy_endpoint() -> anyhow::Result<SocketAddr> {
     .with_context(|| format!("{core} needs a local HTTP or mixed inbound"))?;
     ensure!(
         TcpStream::connect_timeout(&endpoint, Duration::from_secs(1)).is_ok(),
-        "{core} is not listening on {endpoint}. Start the core from CoreSrvCtl."
+        "{core} is not listening on {endpoint}. Start the core in LemonRoute."
     );
     Ok(endpoint)
 }

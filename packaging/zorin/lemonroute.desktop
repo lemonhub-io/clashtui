@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=LemonRoute
+Name[zh_CN]=LemonRoute 柠径
+Comment=Manage subscriptions and route traffic
+Comment[zh_CN]=管理订阅与代理流量
+Exec=lemonroute
+Icon=lemonroute
+Terminal=false
+Categories=Network;
+Keywords=Proxy;VPN;Mihomo;sing-box;Clash;
+StartupNotify=true
+StartupWMClass=LemonRoute

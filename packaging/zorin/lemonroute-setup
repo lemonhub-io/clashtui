@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+if [[ ${1:-} != mihomo && ${1:-} != sing-box ]]; then
+  printf '%s\n' 'Usage: lemonroute-setup mihomo|sing-box [--update | --from CORE_BINARY]' >&2
+  exit 2
+fi
+if ((EUID == 0)); then
+  printf '%s\n' 'Run lemonroute-setup as your desktop user' >&2
+  exit 1
+fi
+
+core=$1
+shift
+brand=lemonroute
+source_binary=
+update=
+if [[ ${1:-} == --legacy ]]; then
+  brand=clashtui
+  shift
+elif [[ -f "${XDG_CONFIG_HOME:-$HOME/.config}/clashtui/config.yaml" && ! -f "${XDG_CONFIG_HOME:-$HOME/.config}/lemonroute/config.yaml" ]]; then
+  brand=clashtui
+fi
+case "${1:-}" in
+  --from)
+    [[ $# == 2 && -f "$2" && -r "$2" ]] || exit 2
+    source_binary=$2
+    ;;
+  --update)
+    [[ $# == 1 ]] || exit 2
+    update=1
+    ;;
+  '') ;;
+  *) exit 2 ;;
+esac
+
+dest="$HOME/.local/$brand/$core"
+mkdir -p "$dest/config"
+exec 9>"$dest/.setup.lock"
+flock 9
+
+if [[ -n "$source_binary" || -n "$update" || ! -x "$dest/$core" ]]; then
+  staging=$(mktemp -d "$dest/.setup.XXXXXXXX")
+  trap 'rm -r -- "$staging"' EXIT
+  if [[ -n "$source_binary" ]]; then
+    install -m700 -- "$source_binary" "$staging/$core"
+  else
+    case "$core" in
+      mihomo) repo=MetaCubeX/mihomo ;;
+      sing-box) repo=SagerNet/sing-box ;;
+    esac
+    download() {
+      curl --proto '=https' --proto-redir '=https' --silent --show-error --fail --location \
+        --connect-timeout 10 --max-time 90 "$@"
+    }
+    download "https://api.github.com/repos/$repo/releases/latest" -o "$staging/releases.json"
+    python3 - "$core" "$repo" "$staging/releases.json" >"$staging/asset" <<'PY'
+import json
+import re
+import sys
+
+core, repo, manifest = sys.argv[1:]
+with open(manifest) as file:
+    release = json.load(file)
+tag = release["tag_name"]
+if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
+    sys.exit("Invalid stable core release tag")
+name = (f"mihomo-linux-amd64-compatible-{tag}.gz" if core == "mihomo"
+        else f"sing-box-{tag[1:]}-linux-amd64.tar.gz")
+asset = next((item for item in release["assets"] if item["name"] == name), None)
+if not asset or not re.fullmatch(r"sha256:[a-f0-9]{64}", asset.get("digest") or ""):
+    sys.exit("The official core asset or its SHA-256 is unavailable")
+print(f"https://github.com/{repo}/releases/download/{tag}/{name}")
+print(asset["digest"][7:])
+print(name.removesuffix(".tar.gz"))
+PY
+    mapfile -t asset <"$staging/asset"
+    download "${asset[0]}" -o "$staging/archive"
+    printf '%s  %s\n' "${asset[1]}" "$staging/archive" | sha256sum --check --status
+    if [[ "$core" == mihomo ]]; then
+      gzip -dc "$staging/archive" >"$staging/mihomo"
+    else
+      tar -xOzf "$staging/archive" -- "${asset[2]}/sing-box" >"$staging/sing-box"
+    fi
+    chmod 700 "$staging/$core"
+  fi
+  if [[ "$core" == mihomo ]]; then
+    timeout 8 "$staging/$core" -v | grep -qi mihomo
+  else
+    timeout 8 "$staging/$core" version | grep -qi 'sing-box'
+  fi
+  mv -T -- "$staging/$core" "$dest/$core"
+fi
+
+case "$core" in
+  mihomo) example=mihomo.yaml; config=config.yaml ;;
+  sing-box) example=sing-box.json; config=config.json ;;
+esac
+if [[ ! -f "$dest/config/$config" ]]; then
+  install -m600 "/usr/share/lemonroute/$example" "$dest/config/$config"
+fi
+systemctl --user daemon-reload

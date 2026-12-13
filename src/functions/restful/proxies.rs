@@ -235,18 +235,6 @@ impl<'de> Deserialize<'de> for DelayInfo {
     }
 }
 
-fn get_json(path: &str) -> Result<serde_json::Value> {
-    let response = request(Method::Get, path, None)?;
-    if !(200..300).contains(&response.status_code) {
-        return Err(minreq::Error::IoError(std::io::Error::other(format!(
-            "HTTP {} from {}",
-            response.status_code,
-            path.split('?').next().unwrap_or(path)
-        ))));
-    }
-    response.json()
-}
-
 pub fn fetch_proxies() -> Result<ProxyCatalog> {
     fetch_proxies_with(get_json)
 }

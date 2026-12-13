@@ -7,35 +7,36 @@ binary=$1
 version=$2
 output=$3
 package=$(mktemp -d)
-trap 'rm -rf -- "$package"' EXIT
+trap 'rm -r -- "$package"' EXIT
 
 mkdir -p "$package/DEBIAN" "$output"
-cat >"$package/DEBIAN/control" <<EOF
-Package: clashtui
+cat >"$package/DEBIAN/control" <<CONTROL
+Package: lemonroute
 Version: $version
 Section: net
 Priority: optional
 Architecture: amd64
 Maintainer: lemonhub-io <305792375+lemonhub-io@users.noreply.github.com>
-Depends: libc6 (>= 2.35), libgcc-s1, systemd, curl, ca-certificates
-Recommends: x-terminal-emulator, fzf
-Homepage: https://github.com/lemonhub-io/clashtui
-Description: Manage Mihomo and sing-box from a terminal
- ClashTUI with desktop integration and user services for Zorin OS 17.
-EOF
+Depends: libc6 (>= 2.35), libgcc-s1, libglib2.0-0, libgtk-3-0, libwebkit2gtk-4.1-0, libayatana-appindicator3-1, systemd, curl, ca-certificates, python3, xdg-utils
+Recommends: xfce4-terminal | x-terminal-emulator
+Conflicts: clashtui
+Replaces: clashtui
+Homepage: https://github.com/lemonhub-io/lemonroute
+Description: Desktop proxy client for Mihomo and sing-box
+ Manage subscriptions, proxy nodes, traffic and user services on Zorin OS 17.
+CONTROL
 
-install -Dm755 "$binary" "$package/usr/bin/clashtui"
-install -Dm755 "$source_dir/clashtui-setup" "$package/usr/bin/clashtui-setup"
-install -Dm755 "$source_dir/desktop" "$package/usr/lib/clashtui/desktop"
-install -Dm755 installs/install "$package/usr/share/clashtui/install"
-install -Dm644 "$source_dir/clashtui.desktop" "$package/usr/share/applications/clashtui.desktop"
-install -Dm644 LICENSE "$package/usr/share/doc/clashtui/copyright"
-install -Dm644 docs/zorin17.md "$package/usr/share/doc/clashtui/zorin17.md"
+install -Dm755 "$binary" "$package/usr/bin/lemonroute"
+install -Dm755 "$source_dir/lemonroute-setup" "$package/usr/bin/lemonroute-setup"
+install -Dm644 "$source_dir/lemonroute.desktop" "$package/usr/share/applications/lemonroute.desktop"
+install -Dm644 icons/128x128.png "$package/usr/share/icons/hicolor/128x128/apps/lemonroute.png"
+install -Dm644 LICENSE "$package/usr/share/doc/lemonroute/copyright"
+install -Dm644 docs/zorin17.md "$package/usr/share/doc/lemonroute/zorin17.md"
 for file in "$source_dir/"*.service; do
   install -Dm644 "$file" "$package/usr/lib/systemd/user/$(basename "$file")"
 done
-install -Dm644 "$source_dir/mihomo.yaml" "$package/usr/share/clashtui/mihomo.yaml"
-install -Dm644 "$source_dir/sing-box.json" "$package/usr/share/clashtui/sing-box.json"
+install -Dm644 "$source_dir/mihomo.yaml" "$package/usr/share/lemonroute/mihomo.yaml"
+install -Dm644 "$source_dir/sing-box.json" "$package/usr/share/lemonroute/sing-box.json"
 
-desktop-file-validate "$package/usr/share/applications/clashtui.desktop"
-dpkg-deb --root-owner-group --build "$package" "$output/clashtui_${version}_amd64.deb"
+desktop-file-validate "$package/usr/share/applications/lemonroute.desktop"
+dpkg-deb --root-owner-group --build "$package" "$output/lemonroute_${version}_amd64.deb"

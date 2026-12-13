@@ -1,4 +1,4 @@
-use super::{PROFILE_JSONS_PATH, PROFILE_YAMLS_PATH, TEMPLATE_PATH};
+use super::{PROFILE_JSONS_PATH, PROFILE_YAMLS_PATH, template_dir};
 use crate::config::database::{ProfileType, ProxyProviderGroups};
 use anyhow::{Context as _, bail};
 use std::collections::{HashMap, HashSet};
@@ -134,7 +134,7 @@ pub(super) fn dedup_mihomo_proxy_names(
 }
 
 pub fn get_all_templates() -> std::io::Result<Vec<String>> {
-    Ok(std::fs::read_dir(TEMPLATE_PATH.as_path())?
+    Ok(std::fs::read_dir(template_dir())?
         .collect::<std::io::Result<Vec<std::fs::DirEntry>>>()?
         .into_iter()
         .map(|p| {
@@ -148,7 +148,7 @@ pub fn get_all_templates() -> std::io::Result<Vec<String>> {
 /// Falls back to the legacy `template_proxy_providers.yaml` if the template
 /// file does not have a `clashtui.proxy_provider_groups` key.
 pub fn read_template_ppg(template_name: &str) -> anyhow::Result<ProxyProviderGroups> {
-    let path = TEMPLATE_PATH.join(template_name);
+    let path = template_dir().join(template_name);
     let content = std::fs::read_to_string(&path)
         .with_context(|| format!("Failed to read template: {}", path.display()))?;
     if content.trim().is_empty() {
@@ -266,7 +266,7 @@ pub fn read_profile_ppg(profile_name: &str) -> anyhow::Result<ProxyProviderGroup
 /// Write or update `clashtui.proxy_provider_groups` in a template file.
 /// Other keys in the file are preserved unchanged.
 pub fn write_template_ppg(template_name: &str, groups: &ProxyProviderGroups) -> anyhow::Result<()> {
-    let path = TEMPLATE_PATH.join(template_name);
+    let path = template_dir().join(template_name);
     let content = std::fs::read_to_string(&path)
         .with_context(|| format!("Failed to read template: {}", path.display()))?;
     let mut value: serde_yml::Value = serde_yml::from_str(&content)
@@ -342,7 +342,7 @@ pub fn check_template_ppg_availability(
 
 pub fn apply_template(template_name: &str, profile_name: &str) -> anyhow::Result<()> {
     let groups = read_template_ppg(template_name)?;
-    let path = TEMPLATE_PATH.join(template_name);
+    let path = template_dir().join(template_name);
     let file = std::fs::File::open(&path)
         .inspect_err(|e| log::error!("Founding template {template_name}:{e}"))?;
     let map: serde_yml::Mapping = serde_yml::from_reader(file)?;
@@ -351,7 +351,7 @@ pub fn apply_template(template_name: &str, profile_name: &str) -> anyhow::Result
         .and_then(|v| v.as_u64())
     {
         None | Some(1) => version1::gen_template(map, template_name, &groups)?,
-        Some(_) => unimplemented!(),
+        Some(version) => bail!("Unsupported template version {version}"),
     };
     let output_path = PROFILE_YAMLS_PATH.join(format!("{profile_name}.yaml"));
     if let Some(parent) = output_path.parent() {
@@ -379,7 +379,7 @@ pub async fn apply_template_singbox(
     force_refresh: bool,
 ) -> anyhow::Result<()> {
     let groups = read_template_ppg(template_name)?;
-    let path = TEMPLATE_PATH.join(template_name);
+    let path = template_dir().join(template_name);
     let file = std::fs::File::open(&path)
         .inspect_err(|e| log::error!("Opening template {template_name}:{e}"))?;
     let map: serde_json::Value = serde_json::from_reader(file)?;
