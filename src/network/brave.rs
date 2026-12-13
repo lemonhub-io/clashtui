@@ -7,11 +7,15 @@ use std::{
     fs,
     io::Write,
     os::unix::{fs::PermissionsExt, process::CommandExt},
-    path::Path,
+    path::{Path, PathBuf},
     process::Command,
 };
 
-const DESKTOP_FILES: &[&str] = &["brave-browser.desktop", "brave-browser-stable.desktop"];
+const DESKTOP_FILES: &[&str] = &[
+    "brave-browser.desktop",
+    "brave-browser-stable.desktop",
+    "com.brave.Browser.desktop",
+];
 const MANAGED: &str = "# LemonRoute Brave launcher ";
 const LAUNCHER: &str = r#"#!/bin/sh
 if [ -x /usr/bin/lemonroute ]; then
@@ -69,6 +73,28 @@ fn strip_managed(source: &str) -> &str {
     }
 }
 
+fn app_shortcuts(directory: &Path) -> Result<Vec<PathBuf>> {
+    let entries = match fs::read_dir(directory) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error.into()),
+    };
+    let mut shortcuts = Vec::new();
+    for entry in entries {
+        let entry = entry?;
+        let name = entry.file_name();
+        if name.to_str().is_some_and(|name| {
+            name.starts_with("brave-")
+                && name.ends_with(".desktop")
+                && !DESKTOP_FILES.contains(&name)
+        }) && entry.file_type()?.is_file()
+        {
+            shortcuts.push(entry.path());
+        }
+    }
+    Ok(shortcuts)
+}
+
 pub(crate) fn install_launcher() -> Result<()> {
     if !env::var("XDG_CURRENT_DESKTOP").is_ok_and(|desktop| {
         desktop
@@ -78,10 +104,11 @@ pub(crate) fn install_launcher() -> Result<()> {
         return Ok(());
     }
 
+    let home = home()?;
     let data = env::var_os("XDG_DATA_HOME")
-        .map(std::path::PathBuf::from)
+        .map(PathBuf::from)
         .filter(|path| path.is_absolute())
-        .unwrap_or(home()?.join(".local/share"));
+        .unwrap_or_else(|| home.join(".local/share"));
     let data_dirs = env::var_os("XDG_DATA_DIRS")
         .filter(|paths| !paths.is_empty())
         .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
@@ -89,19 +116,35 @@ pub(crate) fn install_launcher() -> Result<()> {
     let launcher = quote_desktop_path(&launcher_path)?;
     let mut helper_ready = false;
 
-    for name in DESKTOP_FILES {
-        let dest = data.join("applications").join(name);
-        let previous = match fs::symlink_metadata(&dest) {
-            Ok(metadata) if metadata.is_file() => Some(fs::read_to_string(&dest)?),
+    let applications = data.join("applications");
+    let system_entries = DESKTOP_FILES
+        .iter()
+        .map(|name| (applications.join(name), Some(*name)));
+    let mut shortcuts = app_shortcuts(&applications)?;
+    if let Some(desktop) = gio::glib::user_special_dir(gio::glib::UserDirectory::Desktop)
+        .filter(|desktop| *desktop != applications && *desktop != home)
+    {
+        shortcuts.extend(app_shortcuts(&desktop)?);
+    }
+    for (dest, system_name) in system_entries.chain(shortcuts.into_iter().map(|path| (path, None)))
+    {
+        let (previous, permissions) = match fs::symlink_metadata(&dest) {
+            Ok(metadata) if metadata.is_file() => (
+                Some(fs::read_to_string(&dest)?),
+                Some(metadata.permissions()),
+            ),
             Ok(_) => continue,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (None, None),
             Err(error) => return Err(error.into()),
         };
         let local_body = previous.as_deref().map(strip_managed);
-        let system = env::split_paths(&data_dirs)
-            .filter(|root| root.is_absolute() && *root != data)
-            .map(|root| root.join("applications").join(name))
-            .find(|path| path.is_file())
+        let system = system_name
+            .and_then(|name| {
+                env::split_paths(&data_dirs)
+                    .filter(|root| root.is_absolute() && *root != data)
+                    .map(|root| root.join("applications").join(name))
+                    .find(|path| path.is_file())
+            })
             .map(fs::read_to_string)
             .transpose()?;
         let Some(source) = (if local_body.is_some_and(has_wrapper) {
@@ -143,7 +186,12 @@ pub(crate) fn install_launcher() -> Result<()> {
         }
         let text = format!("{MANAGED}{:x}\n{body}", md5::compute(&body));
         if previous.as_deref() != Some(&text) {
-            crate::config::write_atomic(&dest, |mut file| Ok(file.write_all(text.as_bytes())?))?;
+            crate::config::write_atomic(&dest, |mut file| {
+                if let Some(permissions) = permissions {
+                    file.set_permissions(permissions)?;
+                }
+                Ok(file.write_all(text.as_bytes())?)
+            })?;
         }
     }
     Ok(())
