@@ -3,7 +3,7 @@
 LemonRoute 提供面向 Zorin OS 17 Lite 和 Core 的 amd64 安装包。从 [GitHub Releases](https://github.com/lemonhub-io/lemonroute/releases/latest) 下载 `.deb`，并在下载目录安装。
 
 ```sh
-sudo apt install ./lemonroute_0.4.0-1_amd64.deb
+sudo apt install ./lemonroute_*_amd64.deb
 ```
 
 在应用菜单的「网络」打开 LemonRoute 柠径。在「设置」下载 Mihomo 或 sing-box，在「订阅配置」导入配置并应用，然后回到总览启动代理核心。关闭窗口可保留托盘和核心服务。也可在设置中启用核心用户服务的登录自启。

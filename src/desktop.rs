@@ -618,15 +618,20 @@ fn install_core(core: CoreType, path: Option<String>) -> Result<()> {
 
 fn proxy_terminal() -> Result<()> {
     let endpoint = proxy::proxy_endpoint()?;
-    let mut terminal = Command::new("x-terminal-emulator");
+    let xfce_terminal = std::fs::canonicalize("/etc/alternatives/x-terminal-emulator")
+        .ok()
+        .and_then(|path| path.file_name().map(|name| name.to_os_string()))
+        .is_some_and(|name| name == "xfce4-terminal" || name == "xfce4-terminal.wrapper");
+    // An existing XFCE terminal process would drop the new window's proxy environment.
+    let mut terminal = if xfce_terminal {
+        let mut terminal = Command::new("xfce4-terminal");
+        terminal.arg("--disable-server");
+        terminal
+    } else {
+        Command::new("x-terminal-emulator")
+    };
     proxy::set_proxy_env(&mut terminal, endpoint);
     terminal.env("LEMONROUTE_PROXY", "1");
-    // XFCE otherwise forwards new windows to the existing terminal process and loses our environment.
-    if std::fs::canonicalize("/etc/alternatives/x-terminal-emulator")
-        .is_ok_and(|path| path.ends_with("xfce4-terminal"))
-    {
-        terminal.arg("--disable-server");
-    }
     spawn_detached(terminal)
 }
 
