@@ -37,7 +37,7 @@ pub(crate) fn ensure(upstream: SocketAddr) -> Result<SocketAddr> {
         .stderr(std::process::Stdio::null());
     unsafe {
         child.pre_exec(|| {
-            if unsafe { libc::setsid() } == -1 {
+            if libc::setsid() == -1 {
                 return Err(io::Error::last_os_error());
             }
             Ok(())
@@ -64,8 +64,8 @@ pub(crate) fn stop() {
         return;
     };
     let command = fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
-    if command.windows(b"proxy").any(|part| part == b"proxy")
-        && command.windows(b"gate").any(|part| part == b"gate")
+    if command.windows(5).any(|part| part == b"proxy")
+        && command.windows(4).any(|part| part == b"gate")
     {
         unsafe { libc::kill(pid, libc::SIGTERM) };
     }
