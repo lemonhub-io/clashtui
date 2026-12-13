@@ -27,6 +27,48 @@ fn is_brave(program: &OsStr) -> bool {
     )
 }
 
+fn unquote(token: &str) -> &str {
+    token
+        .strip_prefix('"')
+        .and_then(|token| token.strip_suffix('"'))
+        .unwrap_or(token)
+}
+
+fn is_launcher(program: &str) -> bool {
+    Path::new(program).file_name().and_then(OsStr::to_str) == Some("brave-launch")
+}
+
+fn launches_brave(exec: &str) -> bool {
+    exec.split_whitespace()
+        .any(|token| is_brave(OsStr::new(unquote(token))))
+}
+
+fn has_wrapper(body: &str) -> bool {
+    body.lines().any(|line| {
+        let Some(exec) = line.strip_prefix("Exec=") else {
+            return false;
+        };
+        let mut tokens = exec.split_whitespace();
+        let Some(first) = tokens.next() else {
+            return false;
+        };
+        let program = if is_launcher(unquote(first)) {
+            tokens.next().unwrap_or("")
+        } else {
+            first
+        };
+        !is_brave(OsStr::new(unquote(program))) && launches_brave(exec)
+    })
+}
+
+fn strip_managed(source: &str) -> &str {
+    if managed(source) {
+        source.split_once('\n').map_or(source, |(_, body)| body)
+    } else {
+        source
+    }
+}
+
 pub(crate) fn install_launcher() -> Result<()> {
     if !env::var("XDG_CURRENT_DESKTOP").is_ok_and(|desktop| {
         desktop
@@ -55,40 +97,45 @@ pub(crate) fn install_launcher() -> Result<()> {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
             Err(error) => return Err(error.into()),
         };
-        if previous
-            .as_deref()
-            .is_some_and(|previous| !managed(previous))
-        {
-            continue;
-        }
-        let Some(source) = env::split_paths(&data_dirs)
+        let local_body = previous.as_deref().map(strip_managed);
+        let system = env::split_paths(&data_dirs)
             .filter(|root| root.is_absolute() && *root != data)
             .map(|root| root.join("applications").join(name))
             .find(|path| path.is_file())
             .map(fs::read_to_string)
-            .transpose()?
-        else {
+            .transpose()?;
+        let Some(source) = (if local_body.is_some_and(has_wrapper) {
+            local_body.map(str::to_string)
+        } else {
+            system.or_else(|| local_body.map(str::to_string))
+        }) else {
             continue;
         };
+        if !source
+            .lines()
+            .any(|line| line.strip_prefix("Exec=").is_some_and(launches_brave))
+        {
+            continue;
+        }
         let mut body = String::new();
-        let mut rewritten = false;
         for line in source.lines() {
-            if let Some(exec) = line.strip_prefix("Exec=")
-                && exec
-                    .split_whitespace()
-                    .next()
-                    .is_some_and(|program| is_brave(OsStr::new(program)))
-            {
-                writeln!(&mut body, "Exec={launcher} {exec}").unwrap();
-                rewritten = true;
+            if let Some(exec) = line.strip_prefix("Exec=") {
+                let exec = if launches_brave(exec)
+                    && !exec
+                        .split_whitespace()
+                        .next()
+                        .is_some_and(|program| is_launcher(unquote(program)))
+                {
+                    format!("{launcher} {exec}")
+                } else {
+                    exec.to_string()
+                };
+                writeln!(&mut body, "Exec={exec}").unwrap();
             } else if line == "DBusActivatable=true" {
                 body.push_str("DBusActivatable=false\n");
             } else {
                 writeln!(&mut body, "{line}").unwrap();
             }
-        }
-        if !rewritten {
-            continue;
         }
         if !helper_ready {
             write_launcher(&launcher_path)?;
@@ -140,31 +187,35 @@ fn write_launcher(path: &Path) -> Result<()> {
     })
 }
 
-pub(crate) fn launch(command: Vec<OsString>) -> Result<()> {
-    let (program, args) = command.split_first().context("Missing Brave executable")?;
-    ensure!(
-        is_brave(program),
-        "The launcher requires the Brave executable"
-    );
-    let mut child = Command::new(program);
-    let flags = args.iter().take_while(|arg| *arg != "--");
-    let explicit = flags.filter_map(|arg| arg.to_str()).any(|flag| {
-        let name = flag.split('=').next().unwrap_or(flag);
-        matches!(
-            name,
-            "--proxy-server" | "--proxy-pac-url" | "--proxy-auto-detect" | "--no-proxy-server"
-        )
+pub(crate) fn launch(mut command: Vec<OsString>) -> Result<()> {
+    let brave_at = command
+        .iter()
+        .position(|arg| is_brave(arg))
+        .context("The launcher requires the Brave executable")?;
+    let explicit = command.iter().any(|arg| {
+        arg.to_str().is_some_and(|flag| {
+            let name = flag.split('=').next().unwrap_or(flag);
+            matches!(
+                name,
+                "--proxy-server" | "--proxy-pac-url" | "--proxy-auto-detect" | "--no-proxy-server"
+            )
+        })
     });
     if !explicit && let Ok(Some((endpoint, bypass))) = system_proxy::active_endpoint() {
-        child.arg(format!("--proxy-server=http://{endpoint}"));
+        let mut flags = vec![OsString::from(format!("--proxy-server=http://{endpoint}"))];
         if !bypass.is_empty()
-            && !args.iter().any(|arg| {
+            && !command.iter().any(|arg| {
                 arg.to_str()
                     .is_some_and(|arg| arg.starts_with("--proxy-bypass-list"))
             })
         {
-            child.arg(format!("--proxy-bypass-list={}", bypass.join(";")));
+            flags.push(OsString::from(format!(
+                "--proxy-bypass-list={}",
+                bypass.join(";")
+            )));
         }
+        command.splice(brave_at + 1..brave_at + 1, flags);
     }
-    Err(child.args(args).exec()).context("Could not launch Brave")
+    let (program, args) = command.split_first().context("Missing Brave executable")?;
+    Err(Command::new(program).args(args).exec()).context("Could not launch Brave")
 }
