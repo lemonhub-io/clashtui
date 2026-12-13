@@ -81,6 +81,9 @@ pub(crate) fn run(action: Action, config_dir: Option<std::path::PathBuf>) -> Res
         Action::Proxy {
             command: proxy::ProxyCommand::Brave { command },
         } => return brave::launch(command),
+        Action::Proxy {
+            command: proxy::ProxyCommand::Gate { listen, upstream },
+        } => return crate::network::gate::serve(listen, upstream),
         Action::NetworkSync { owner, core, path } => {
             let (core, path) = match (core, path) {
                 (Some(core), Some(path)) => (core, path),
@@ -164,7 +167,7 @@ pub(crate) fn run(action: Action, config_dir: Option<std::path::PathBuf>) -> Res
         Action::NetworkSync { .. }
         | Action::NetworkRelease { .. }
         | Action::Proxy {
-            command: proxy::ProxyCommand::Brave { .. },
+            command: proxy::ProxyCommand::Brave { .. } | proxy::ProxyCommand::Gate { .. },
         } => unreachable!(),
     }
 }

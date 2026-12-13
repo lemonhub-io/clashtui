@@ -1,4 +1,5 @@
 pub(crate) mod brave;
+pub(crate) mod gate;
 pub(crate) mod system_proxy;
 pub(crate) mod tun;
 

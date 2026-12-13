@@ -1,4 +1,4 @@
-use super::{read_state, state_dir, write_state};
+use super::{gate, read_state, state_dir, write_state};
 use crate::cli::proxy;
 use anyhow::{Context, Result, ensure};
 use gio::{
@@ -117,6 +117,7 @@ pub(crate) fn release(owner: &str) -> Result<()> {
         && lease.owner == owner
     {
         restore(&path, lease)?;
+        gate::stop();
     }
     Ok(())
 }
@@ -128,6 +129,7 @@ pub(crate) fn set_enabled(enable: bool) -> Result<()> {
         if let Some(lease) = read_state(&path)? {
             restore(&path, lease)?;
         }
+        gate::stop();
     }
     write_state(&dir.join("system-proxy-enabled.json"), &enable)
 }
@@ -220,9 +222,13 @@ pub(crate) fn on_start(
     if !enabled() {
         return Ok(());
     }
-    let endpoint = proxy::endpoint_for_config(core, config)?;
+    let upstream = proxy::endpoint_for_config(core, config)?;
     for _ in 0..16 {
-        if TcpStream::connect_timeout(&endpoint, Duration::from_millis(100)).is_ok() {
+        if TcpStream::connect_timeout(&upstream, Duration::from_millis(100)).is_ok() {
+            let endpoint = match core {
+                crate::config::CoreType::Mihomo => gate::ensure(upstream)?,
+                crate::config::CoreType::Singbox => upstream,
+            };
             activate(owner, endpoint)?;
             return Ok(());
         }

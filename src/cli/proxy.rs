@@ -6,7 +6,10 @@ use std::time::Duration;
 
 use anyhow::{Context, ensure};
 
-use crate::config::{CONFIG, CoreType};
+use crate::{
+    config::{CONFIG, CoreType},
+    network::gate,
+};
 
 #[derive(clap::Subcommand)]
 #[cfg_attr(debug_assertions, derive(Debug))]
@@ -20,6 +23,11 @@ pub(crate) enum ProxyCommand {
     Brave {
         #[arg(last = true, required = true, value_name = "COMMAND")]
         command: Vec<OsString>,
+    },
+    #[command(hide = true)]
+    Gate {
+        listen: SocketAddr,
+        upstream: SocketAddr,
     },
 }
 
@@ -59,12 +67,22 @@ pub(crate) fn proxy_endpoint() -> anyhow::Result<SocketAddr> {
         CoreType::Mihomo => &CONFIG.cfg_file.mihomo.core.config_path,
         CoreType::Singbox => &CONFIG.cfg_file.singbox.core.config_path,
     };
-    let endpoint = endpoint_for_config(core, std::path::Path::new(config_path))?;
+    published_endpoint(core, std::path::Path::new(config_path))
+}
+
+pub(crate) fn published_endpoint(
+    core: CoreType,
+    path: &std::path::Path,
+) -> anyhow::Result<SocketAddr> {
+    let upstream = endpoint_for_config(core, path)?;
     ensure!(
-        TcpStream::connect_timeout(&endpoint, Duration::from_secs(1)).is_ok(),
-        "{core} is not listening on {endpoint}. Start the core in LemonRoute."
+        TcpStream::connect_timeout(&upstream, Duration::from_secs(1)).is_ok(),
+        "{core} is not listening on {upstream}. Start the core in LemonRoute."
     );
-    Ok(endpoint)
+    match core {
+        CoreType::Mihomo => gate::ensure(upstream),
+        CoreType::Singbox => Ok(upstream),
+    }
 }
 
 pub(crate) fn endpoint_for_config(
